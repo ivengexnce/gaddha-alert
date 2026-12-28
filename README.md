@@ -273,15 +273,16 @@ gaddha-alert/
 
 | Module | Stack | Current Status |
 |---|---|---|
-| `web/backend/` | Python, FastAPI, PostgreSQL + PostGIS schema (`sqlite_dev` local fallback) | Core API implemented & verified (`pytest` `4 passed`, live HTTP smoke test `OK`). PostGIS extension not installed in local `D:\psql` (PG 19.0). |
-| `web/frontend/` | React 18, TypeScript, Vite, MapLibre GL (3D extruded columns + heatmap) | Implemented, concentric radius CSS applied, built cleanly (`tsc --noEmit && vite build`). Optional Google Maps 3D key supported via `.env`. |
-| `app/` | Flutter `3.50.4` (Dart `3.14.4`), Android first, `en`/`hi`/`mr` ARB, SQLite queue | Implemented, concentric radius helper applied, `flutter test` (`5 passed`), `app-debug.apk` built cleanly (`PASSED`). |
-| `device/` | Python + Phase 5 dataset prep (`device/training/prepare_rdd2022.py`, `test_matrix.csv`) | Phase 5 prep scaffold verified on synthetic fixture; model training & Pi 5 runtime pending dataset download & licence choice. |
+| `web/backend/` | Python, FastAPI, PostgreSQL + PostGIS schema (`sqlite_dev` local fallback) | Core API, security headers, login `429`, magic-byte upload checks & blur trust gate verified (`pytest` `10 passed`). `opencv-python-headless` listed in `requirements.txt` (pending install in `.venv`); PostGIS extension absent in local `D:\psql` (PG 19.0). |
+| `web/frontend/` | React 18, TypeScript, Vite, MapLibre GL `^5.24.1` (3D columns + heatmap + optional heading toggle) | Split command-center Sign-In, focal Home Hero, pure-SVG Donut Ring + mnemonic road-class charts, concentric radii, built cleanly (`npm audit`: `0 vulnerabilities`). |
+| `app/` | Flutter `3.50.4` (Dart `3.14.4`), Android first, `en`/`hi`/`mr` ARB, SQLite queue | `_deleteDataFlow` context fix, `HazardMonitorService` disk cache + `START_NOT_STICKY`, `TTS_SERVICE` manifest query, Gradle `3G/1G`, `flutter test` (`14 passed`), APK built earlier (pending rebuild after latest edits). |
+| `device/` | Python + Phase 5 dataset prep (`device/training/prepare_rdd2022.py`, `test_matrix.csv`) | Phase 5 prep scaffold verified on synthetic fixture; real dataset download, model training & Pi 5 runtime pending. |
 
 ---
 
 ## 16. Engineering Documentation
 
+- [RUN.md](RUN.md) — **single copy-paste command guide** to run Backend, Web, Emulator, Physical Phone, Tests, and Phase 5 prep.
 - [architecture.md](architecture.md) — system boundaries, component responsibilities, 3D map strategy, data flows.
 - [database.md](database.md) — ER diagram, PostGIS enums/tables/GiST indexes, merge/confirmation/reopen rules.
 - [security.md](security.md) — threat model, RBAC matrix, JWT/device tokens, privacy & deletion rules.
@@ -314,6 +315,8 @@ Statuses: `pending`, `confirmed`, `reported`, `in_repair`, `awaiting_verificatio
 ---
 
 ## 18. Quick Start
+
+See **[RUN.md](RUN.md)** for complete step-by-step commands (including physical phone LAN setup, DB reset, APK install, tests, and troubleshooting).
 
 ### Backend (`web/backend/`)
 ```powershell
@@ -361,16 +364,19 @@ flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000 --dart-define=DEVICE
 
 | Check | Status | Measured Result |
 |---|---|---|
-| `web/frontend`: `tsc --noEmit && vite build` | `PASSED` | Built in `6.53 s` (`index` JS `177.28 kB` / gzip `55.70 kB`; lazy `LiveMap3D` JS `809.19 kB` / gzip `220.21 kB`; `index` CSS `6.06 kB` / lazy CSS `65.47 kB`) |
-| `web/backend`: `pytest -v` | `PASSED` | `4 passed, 1 warning in 1.96s` (idempotency, 10 m merge, accuracy gate, 2-device confirm, RBAC `403`, illegal jump `409`, evidence gate, reopen, bbox check, device mismatch, deletion revoke) |
-| `web/backend`: live HTTP smoke test (`uvicorn`) | `PASSED` | `LIVE_LOOP_OK`: `health=sqlite_dev`, `potholes=4`, `reports=6`, `sample=True` |
-| `app/`: `flutter test` (`warning_engine` + `RideScreen` + `concentricRadius`) | `PASSED` | `00:01 +5: All tests passed!` (Flutter `3.50.4`, Android SDK `36`, NDK `28.2.13676358`, `emulator-5554` connected) |
-| `app/`: `flutter build apk --debug` | `PASSED` | `Built build\app\outputs\flutter-apk\app-debug.apk` (with `kotlin.incremental=false`) |
-| `device/training/prepare_rdd2022.py` | `PASSED` (synthetic) | Smoke-tested manifest/grouping logic (`--download` not executed yet) |
+| `web/frontend`: `tsc --noEmit && vite build` | `PASSED` | Built in `6.11 s` (`index` JS `211.94 kB` / gzip `65.02 kB`, CSS `24.86 kB`; lazy `LiveMap3D` JS `1,078.40 kB`, CSS `69.94 kB`) |
+| `web/frontend`: `npm audit --audit-level=low` | `PASSED` | `found 0 vulnerabilities` (upgraded `maplibre-gl` to `^5.24.1`) |
+| `web/backend`: `pytest -v` | `PASSED` | `10 passed, 1 warning in 1.98s` (auth/401, idempotency, 10 m merge, accuracy gate, 2-device confirm, RBAC `403`, transitions `409`, evidence gate, reopen, road routing, privacy blur gate, untrusted `blurred_on_device` downgrade, security headers, SQLi, upload magic bytes/UUID, login `429`) |
+| `web/backend`: live login (`officer` / `admin` from `.env`) | `PASSED` | `HTTP 200 OK` after fixing `seed.py` empty-users check |
+| `app/`: `flutter test` | `PASSED` | `00:01 +14: All tests passed!` (`camera_analyzer`, `navigation`, `sensor_gyro`, `warning_engine`, `widget_test` incl. `concentricRadius`) |
+| `app/`: `flutter analyze --no-fatal-infos lib/main.dart` | `PASSED` | `0` errors (`3` pre-existing deprecation `info` notices) |
+| `app/`: `flutter build apk --debug` | `NOT VERIFIED` (latest edits) | Prior build succeeded (`app-debug.apk`); rebuild to verify latest Kotlin/manifest/Dart fixes |
+| `web/backend`: real OpenCV face/plate blur | `NOT VERIFIED` | `opencv-python-headless>=4.10.0` added to `requirements.txt`; not yet installed in `.venv` |
+| `device/training/prepare_rdd2022.py` | `PASSED` (synthetic) | Grouping & manifest verified (`group_count=3`, `train=3`, `test=1`); `--download` not executed yet |
 | Secret scan & backend AST unused-import scan | `PASSED` | `0` hardcoded secrets; `0` unused imports |
 | Live PostgreSQL + PostGIS adapter | `NOT VERIFIED` | `D:\psql` (PG 19.0) is running with `pgcrypto`, **but `postgis` is not installed** |
 | Live Google Maps 3D Tiles | `NOT VERIFIED` | No `VITE_GOOGLE_MAPS_API_KEY` set; MapLibre GL 3D active by default |
-| Live `emulator-5554` UI ↔ backend E2E & real RDD2022 training | `NOT VERIFIED` | App APK builds; interactive visual test and actual Kaggle dataset download/training pending |
+| Live Web browser screenshots | `NOT VERIFIED` | Chrome remote debugging disabled (`DevToolsActivePort` missing) |
 
 ---
 

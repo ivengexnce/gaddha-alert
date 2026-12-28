@@ -72,12 +72,13 @@
 
 ---
 
-## 6. Security Verification Checklist (Per Phase)
+## 6. Security Controls & Verification Checklist (Updated)
 
-- [ ] No hardcoded secrets (`grep` scan for API keys, passwords, JWT literals)
-- [ ] Unauthenticated requests to protected endpoints return `401`
-- [ ] Non-authority `PATCH /potholes/{id}/status` returns `403`
-- [ ] Illegal status transition returns `409`
-- [ ] Duplicate `report_id` returns `200` without duplicating DB rows
-- [ ] Oversized/bad-MIME image uploads rejected (`413`/`415`)
-- [ ] Seed/sample accounts documented strictly as dev-only and disabled in production
+- [x] **No hardcoded secrets:** regex source scan returned `0` hits; `.env` gitignored; `seed.py` stops printing `.env` passwords.
+- [x] **Dependency audit (`web/frontend`):** upgraded `maplibre-gl` `4.7.1` → `^5.24.1` (`GHSA-jrc7-96c5-q579` resolved; `npm audit`: `0 vulnerabilities`).
+- [x] **Upload validation & DoS cap:** `upload_report_image` bounds reads to `5 MB + 1`, validates UUID `report_id`, MIME whitelist, and binary magic bytes (JPEG/PNG/WebP).
+- [x] **Blur trust gate:** client `blur_status="blurred_on_device"` is **downgraded to `pending`** and run through OpenCV face+plate cascades unless `ALLOW_TRUST_ON_DEVICE_BLUR=true`. Never blurs bottom pothole strip or entire image; returns `pending` (`403`) if cascades are missing.
+- [x] **HTTP security headers:** `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, and `Cache-Control: no-store` on `/auth/*` and `/image`.
+- [x] **Login rate limiting:** `10` failed attempts / `60 s` per `IP:email` → `429` (single-process; use Redis/proxy in multi-worker prod).
+- [x] **Automated tests:** `pytest` `10 passed`; `flutter test` `14 passed`.
+- [ ] **Open for production:** HTTPS + HSTS + CSP reverse proxy, live PostgreSQL/PostGIS + RLS, `opencv-python-headless` installed in runtime, HttpOnly cookie/refresh rotation, MFA for `admin`/`officer`.

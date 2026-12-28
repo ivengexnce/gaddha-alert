@@ -15,7 +15,8 @@ flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000 --dart-define=DEVICE
 ```
 
 ## Current Notes
-- Tabs: `Ride`, `Map`, `Reports`, `Settings`.
-- Safety: buttons `>= 56 dp`, moving lock at `>= 10 km/h`, alert text `"Pothole zone ahead. Slow down."` (never *"swerve"*).
-- `lib/l10n/app_{en,hi,mr}.arb` scaffolds English, Hindi, and Marathi strings. Full widget binding to generated `AppLocalizations` is next once `flutter gen-l10n` runs on a machine with Flutter SDK installed.
-- `flutter analyze`, `flutter test`, and Android APK build are **NOT VERIFIED** in this environment because Flutter/Dart and Android SDK are not installed.
+- Tabs: `Ride`, `Map & Nav`, `Reports`, `Settings`.
+- Safety: buttons `>= 56 dp`, moving lock at `>= 10 km/h`, alert text `"Pothole zone ahead. Slow down."` (never *"swerve"*), concentric corner radii (`AppTheme.concentricRadius`).
+- Android fixes applied: `_navKey.currentContext` in `_deleteDataFlow`, `TTS_SERVICE` in `AndroidManifest.xml`, `HazardMonitorService` `SharedPreferences` zone cache + `START_NOT_STICKY`, Gradle `-Xmx3G -XX:MaxMetaspaceSize=1G`, `kotlin.incremental=false`, real-only default `_potholes` (samples only inside Simulate mode).
+- Verified with Flutter `3.50.4`: `flutter test` (`14 passed`), `flutter analyze --no-fatal-infos lib/main.dart` (`0` errors). Rebuild APK after latest edits (`flutter build apk --debug`).
+- See [../RUN.md](../RUN.md) for emulator and physical-phone LAN run commands.

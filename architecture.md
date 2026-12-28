@@ -76,14 +76,17 @@ gaddha-alert/
 
 ---
 
-## 4. Live 3D Map Strategy (No Hardcoded Keys)
+## 4. Live 3D Map & Mnemonic Road Palette (No Hardcoded Keys)
 
-1. **Default — Zero-Key Live 3D Map (`MapLibre GL`):**
-   - Renders with pitched 3D camera (`pitch: 55°`, `bearing: -18°`), 3D extruded building layer (where vector tiles provide building heights), terrain-ready camera controls (orbit, tilt, zoom, reset north), interactive 3D-elevated pothole severity/status columns, clustering, and route/heatmap overlays.
-   - Light and dark vector styles matching the deep-teal design system.
+1. **Default — Zero-Key Live 3D Map (`MapLibre GL ^5.24.1`):**
+   - Pitched 3D camera (`pitch: 58°`, `bearing: -20°`), `canvasContextAttributes: { antialias: true }`, Esri `World_Imagery` capped at `maxzoom: 19` (labels `maxzoom: 17`) so high zoom smoothly scales real tiles instead of showing grey placeholders.
+   - Optional **`Heading`** toggle (OFF by default; compact `±9 m / ±7 m` when enabled) so satellite tiles stay clean.
+   - Mnemonic road-type colours synced across **Backend (`road_classifier.py`), Web (`types.ts`), and Flutter (`pothole.dart`)**: `NH` Blue `#2563EB`, `SH` Green `#15803D`, `CITY` Teal `#0F766E`, `URB` Violet `#7C3AED`, `SUB` Orange `#EA580C`, `VIL` Olive `#65A30D`, `?` Slate `#64748B`.
 2. **Optional — Google Maps 3D Tiles / Vector 3D:**
    - Activated **only** when `VITE_GOOGLE_MAPS_API_KEY` is provided in `web/frontend/.env` (never committed).
-   - If the key is absent, the UI keeps MapLibre GL active and clearly displays the active engine badge (`MapLibre 3D` vs `Google 3D`). No broken map canvas or fake Google branding.
+3. **Android Background Monitoring (`HazardMonitorService.kt`):**
+   - Persists cached pothole zones in `SharedPreferences`, catches Android 12–14 `SecurityException` / start restrictions cleanly, and uses `START_NOT_STICKY`.
+4. **Master Run Guide:** See [RUN.md](RUN.md) for all startup, emulator, physical phone, test, and Phase 5 commands.
 
 ---
 

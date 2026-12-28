@@ -186,6 +186,7 @@ export function LiveMap3D({
   const [basemap, setBasemap] = useState<BasemapMode>('street');
   const [colorMode, setColorMode] = useState<ColorMode>('road');
   const [showHeatmap, setShowHeatmap] = useState(false);
+  const [showHeading, setShowHeading] = useState(false);
   const [locating, setLocating] = useState(false);
   const [userFix, setUserFix] = useState<UserFix | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -194,7 +195,7 @@ export function LiveMap3D({
 
   const featureColor = (p: Pothole): string =>
     colorMode === 'road'
-      ? p.road_color || roadClassMeta(roadClasses, p.road_class).color
+      ? roadClassMeta(roadClasses, p.road_class).color || p.road_color
       : statusColor(p.status);
 
   const pointGeoJson = useMemo(
@@ -244,8 +245,8 @@ export function LiveMap3D({
             geometry: {
               type: 'LineString' as const,
               coordinates: [
-                offsetByBearing(p.lat, p.lon, h, -20),
-                offsetByBearing(p.lat, p.lon, h, 20),
+                offsetByBearing(p.lat, p.lon, h, -9),
+                offsetByBearing(p.lat, p.lon, h, 9),
               ],
             },
           };
@@ -266,12 +267,12 @@ export function LiveMap3D({
             {
               type: 'Feature' as const,
               properties: { id: p.id, heading: h, color: c },
-              geometry: { type: 'Point' as const, coordinates: offsetByBearing(p.lat, p.lon, h, -16) },
+              geometry: { type: 'Point' as const, coordinates: offsetByBearing(p.lat, p.lon, h, -7) },
             },
             {
               type: 'Feature' as const,
               properties: { id: p.id, heading: h, color: c },
-              geometry: { type: 'Point' as const, coordinates: offsetByBearing(p.lat, p.lon, h, 16) },
+              geometry: { type: 'Point' as const, coordinates: offsetByBearing(p.lat, p.lon, h, 7) },
             },
           ];
         }),
@@ -359,14 +360,15 @@ export function LiveMap3D({
         },
       });
 
-      // Subtle dashed lane guide + painted flat directional arrows on road surface
+      // Optional dashed lane guide + flat directional arrows (OFF by default so satellite tiles stay clean)
       map.addLayer({
         id: 'potholes-dir-line',
         type: 'line',
         source: 'potholes-dir-lines',
+        layout: { visibility: showHeading ? 'visible' : 'none' },
         paint: {
           'line-color': ['get', 'color'],
-          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.5, 16, 2.5, 19, 3.5],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.5, 16, 2.2, 19, 3],
           'line-opacity': 0.55,
           'line-dasharray': [2, 2],
         },
@@ -376,10 +378,11 @@ export function LiveMap3D({
         id: 'potholes-dir-arrow',
         type: 'symbol',
         source: 'potholes-dir-arrows',
-        minzoom: 13,
+        minzoom: 14,
         layout: {
+          visibility: showHeading ? 'visible' : 'none',
           'icon-image': 'road-dir-arrow',
-          'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 0.28, 16, 0.42, 19, 0.62],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 14, 0.25, 16, 0.36, 19, 0.5],
           'icon-rotate': ['get', 'heading'],
           'icon-rotation-alignment': 'map',
           'icon-pitch-alignment': 'map',
@@ -389,8 +392,8 @@ export function LiveMap3D({
         paint: {
           'icon-color': ['get', 'color'],
           'icon-halo-color': theme === 'dark' ? '#0f172a' : '#ffffff',
-          'icon-halo-width': 1.8,
-          'icon-opacity': 0.92,
+          'icon-halo-width': 1.5,
+          'icon-opacity': 0.88,
         },
       });
 
@@ -518,6 +521,17 @@ export function LiveMap3D({
       }
     }
   }, [userFix, userAccuracyGeoJson]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (map.getLayer('potholes-dir-line')) {
+      map.setLayoutProperty('potholes-dir-line', 'visibility', showHeading ? 'visible' : 'none');
+    }
+    if (map.getLayer('potholes-dir-arrow')) {
+      map.setLayoutProperty('potholes-dir-arrow', 'visibility', showHeading ? 'visible' : 'none');
+    }
+  }, [showHeading]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -680,6 +694,13 @@ export function LiveMap3D({
         </button>
         <button className={`btn map-btn ${showHeatmap ? 'btn-primary' : ''}`} onClick={() => setShowHeatmap((v) => !v)}>
           <Flame size={14} /> Heatmap
+        </button>
+        <button
+          className={`btn map-btn ${showHeading ? 'btn-primary' : ''}`}
+          onClick={() => setShowHeading((v) => !v)}
+          title="Show optional recorded heading arrows near markers"
+        >
+          Heading
         </button>
         <button className="btn map-btn" onClick={locateMe} disabled={locating}>
           <Crosshair size={14} className={locating ? 'spin' : ''} /> {locating ? 'Locating…' : 'My GPS'}

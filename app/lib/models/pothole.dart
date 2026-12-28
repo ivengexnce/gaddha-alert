@@ -68,7 +68,7 @@ class RoadClassInfo {
       key: 'state_highway',
       label: 'State Highway',
       shortLabel: 'SH',
-      color: Color(0xFF7C3AED),
+      color: Color(0xFF15803D),
       department: 'State PWD (Simulated)',
     ),
     RoadClassInfo(
@@ -82,14 +82,14 @@ class RoadClassInfo {
       key: 'urban_road',
       label: 'Urban Road',
       shortLabel: 'URB',
-      color: Color(0xFF0284C7),
+      color: Color(0xFF7C3AED),
       department: 'Urban Local Body (Simulated)',
     ),
     RoadClassInfo(
       key: 'suburban_road',
       label: 'Suburban Road',
       shortLabel: 'SUB',
-      color: Color(0xFFD97706),
+      color: Color(0xFFEA580C),
       department: 'Suburban Ward / MMRDA (Simulated)',
     ),
     RoadClassInfo(

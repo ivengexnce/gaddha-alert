@@ -40,6 +40,7 @@ class Settings:
     allow_sample_seed: bool
     is_ephemeral_secret: bool
     auto_map_match: bool = False
+    trust_client_blur: bool = False
 
 
 def load_settings() -> Settings:
@@ -69,4 +70,5 @@ def load_settings() -> Settings:
         allow_sample_seed=_parse_bool(os.getenv("ALLOW_SAMPLE_SEED"), False),
         is_ephemeral_secret=is_ephemeral,
         auto_map_match=_parse_bool(os.getenv("AUTO_MAP_MATCH"), False),
+        trust_client_blur=_parse_bool(os.getenv("ALLOW_TRUST_ON_DEVICE_BLUR"), False),
     )

@@ -253,6 +253,58 @@ html, body, #root {
 
 /* Color reserved ONLY for important metrics (red = critical/urgent, orange = review/action) */
 .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 13px; }
+.kpi-grid-4 { grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); }
+
+/* Single focal Home Hero */
+.home-hero {
+  display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap;
+  padding: 20px 22px; border-radius: var(--radius-outer);
+  border-left: 5px solid var(--primary);
+}
+.home-hero.hero-urgent {
+  border-left-color: var(--danger);
+  background: linear-gradient(125deg, color-mix(in srgb, var(--danger-soft) 55%, var(--surface)) 0%, var(--surface) 62%);
+}
+.home-hero.hero-calm {
+  border-left-color: var(--success);
+  background: linear-gradient(125deg, color-mix(in srgb, var(--success-soft) 45%, var(--surface)) 0%, var(--surface) 62%);
+}
+.home-hero-main { max-width: 620px; display: grid; gap: 6px; justify-items: start; }
+.home-hero-title { margin: 2px 0 0; font-size: 21px; font-weight: 800; letter-spacing: -0.025em; line-height: 1.2; }
+.home-hero-sub { margin: 0; font-size: 13px; color: var(--muted); }
+.home-hero-actions { display: flex; gap: 9px; flex-wrap: wrap; }
+/* Concentric inside .home-hero (20 - 1 - 20 = floor 10px) */
+.home-hero .btn { border-radius: 10px; }
+
+/* Pure SVG Donut Ring */
+.donut-layout { display: grid; grid-template-columns: 148px 1fr; gap: 16px; align-items: center; }
+.donut-svg { width: 148px; height: 148px; }
+.donut-num { fill: var(--text); font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.donut-lbl { fill: var(--muted); font-size: 9px; font-weight: 800; letter-spacing: 1px; }
+.donut-legend { display: grid; gap: 4px; }
+.legend-row {
+  display: grid; grid-template-columns: 10px 1fr auto; align-items: center; gap: 8px;
+  padding: 5px 8px; border-radius: 8px; border: 1px solid transparent;
+  background: transparent; color: var(--text); font-size: 12.5px; cursor: pointer; text-align: left;
+  transition: background 140ms var(--ease), border-color 140ms var(--ease);
+}
+.legend-row:hover { background: var(--surface-alt); border-color: var(--border); }
+
+/* Priority Action Cards */
+.priority-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.priority-card {
+  display: flex; flex-direction: column; padding: 12px; border-radius: 9px;
+  background: var(--surface-alt); border: 1px solid var(--border); border-left: 4px solid var(--primary);
+  color: var(--text); cursor: pointer; text-align: left;
+  transition: transform 150ms var(--ease), box-shadow 160ms var(--ease), border-color 150ms var(--ease);
+}
+.priority-card:hover { transform: translateY(-2px); box-shadow: var(--shadow); background: var(--surface); }
+.priority-card:active { transform: scale(0.985); }
+
+@media (max-width: 600px) {
+  .donut-layout { grid-template-columns: 1fr; justify-items: center; }
+  .donut-legend { width: 100%; }
+}
 .kpi-card {
   position: relative; overflow: hidden; cursor: pointer;
   border-top: 2px solid var(--border);
@@ -308,7 +360,7 @@ thead th { position: sticky; top: 0; background: var(--surface); z-index: 2; }
 
 .overview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
 .bar-row {
-  display: grid; grid-template-columns: 145px 1fr 48px; align-items: center; gap: 10px;
+  display: grid; grid-template-columns: 168px 1fr 36px; align-items: center; gap: 10px;
   padding: 6px 8px; border-radius: 9px; cursor: pointer;
   border: 1px solid transparent; background: transparent; color: var(--text); width: 100%; text-align: left;
   transition: background 140ms var(--ease), border-color 140ms var(--ease);

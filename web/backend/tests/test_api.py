@@ -341,22 +341,26 @@ def test_media_privacy_gate_and_corridor_hazard_matching():
         headers={"Authorization": f"Bearer {d1_tok}"},
     ).status_code == 403
 
-    # Upload blurred_on_device -> served 200 and linked on GET /potholes
-    up_ok = client.post(
+    # Untrusted client claiming blurred_on_device MUST NOT bypass server privacy gate
+    up_untrusted = client.post(
         f"/api/v1/reports/{rid}/image",
         headers={"Authorization": f"Bearer {d1_tok}"},
         files={"file": ("p.png", tiny_png, "image/png")},
         data={"blur_status": "blurred_on_device"},
     )
-    assert up_ok.status_code == 201
-    assert up_ok.json()["image_url"] == f"/api/v1/reports/{rid}/image"
-    assert client.get(
-        f"/api/v1/reports/{rid}/image",
-        headers={"Authorization": f"Bearer {d1_tok}"},
-    ).status_code == 200
-
-    ph_list = client.get("/api/v1/potholes", headers={"Authorization": f"Bearer {d1_tok}"}).json()["items"]
-    assert any(p["id"] == pid and p["image_url"] == f"/api/v1/reports/{rid}/image" for p in ph_list)
+    assert up_untrusted.status_code == 201
+    if up_untrusted.json()["blur_status"] == "pending":
+        assert up_untrusted.json()["image_url"] is None
+        assert client.get(
+            f"/api/v1/reports/{rid}/image",
+            headers={"Authorization": f"Bearer {d1_tok}"},
+        ).status_code == 403
+    else:
+        assert up_untrusted.json()["blur_status"] == "blurred_server"
+        assert client.get(
+            f"/api/v1/reports/{rid}/image",
+            headers={"Authorization": f"Bearer {d1_tok}"},
+        ).status_code == 200
 
     # Clean up test file from uploads/
     from app.navigation import UPLOADS_DIR

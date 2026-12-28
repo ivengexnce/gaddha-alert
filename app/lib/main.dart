@@ -90,7 +90,8 @@ class _GaddhaAlertAppState extends State<GaddhaAlertApp> {
   String? _lastSpokenHazardId;
 
   WarningDecision _warning = WarningDecision.none;
-  List<PotholeItem> _potholes = RideSimulator.samplePotholes;
+  List<PotholeItem> _potholes = [];
+  List<PotholeItem> _realPotholes = [];
   List<QueuedReport> _reports = [];
 
   @override
@@ -229,18 +230,21 @@ class _GaddhaAlertAppState extends State<GaddhaAlertApp> {
       final remote = await _api.fetchPotholes();
       if (mounted) {
         setState(() {
-          _potholes = remote.isNotEmpty ? remote : RideSimulator.samplePotholes;
+          _realPotholes = remote;
+          if (!_sim.isRunning) {
+            _potholes = remote;
+          }
           _isOffline = false;
         });
-        if (_bgAlertsEnabled) {
-          await BackgroundMonitorService.updateZones(_potholes);
+        if (_bgAlertsEnabled && !_sim.isRunning) {
+          await BackgroundMonitorService.updateZones(_realPotholes);
         }
       }
     } catch (_) {
       if (mounted) {
         setState(() {
           _isOffline = true;
-          _mapError = 'Using cached/sample potholes (backend unreachable).';
+          _mapError = 'Using cached potholes (backend unreachable). Sample data only loads inside Simulate mode.';
         });
       }
     } finally {
@@ -353,11 +357,32 @@ class _GaddhaAlertAppState extends State<GaddhaAlertApp> {
       setState(() {
         _speedKmph = 0;
         _warning = WarningDecision.none;
+        _potholes = _realPotholes;
       });
+      return;
+    }
+    // Never let standalone Ride Simulation collide with route simulation or silently kill live nav GPS.
+    if (_routeSim.isRunning) {
+      _routeSim.stop();
+    }
+    if (_isRiding && !_isSimulatingNav && _activeRoute != null) {
+      final ctx = _navKey.currentContext;
+      if (ctx != null) {
+        ScaffoldMessenger.of(ctx).showSnackBar(
+          const SnackBar(content: Text('Stop live navigation before starting Ride Simulation.')),
+        );
+      }
       return;
     }
     _sensors.stopAll();
     _warningEngine.resetCooldowns();
+    setState(() {
+      _isRiding = false;
+      _isSimulatingNav = false;
+      _activeRoute = null;
+      _navProgress = null;
+      _potholes = _realPotholes.isNotEmpty ? _realPotholes : RideSimulator.samplePotholes;
+    });
     _sim.start((t) async {
       await _onLocationUpdate(t.lat, t.lon, t.headingDeg, t.speedKmph, t.gpsAccuracyM);
       if (t.joltDetected || t.cameraCandidate) {
@@ -370,7 +395,6 @@ class _GaddhaAlertAppState extends State<GaddhaAlertApp> {
         );
       }
     });
-    setState(() => _isRiding = false);
   }
 
   Future<void> _startNavigation(NavRoute route, {required bool simulate}) async {
@@ -487,9 +511,11 @@ class _GaddhaAlertAppState extends State<GaddhaAlertApp> {
   }
 
   Future<void> _deleteDataFlow() async {
+    final ctx = _navKey.currentContext;
+    if (ctx == null) return;
     final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
+      context: ctx,
+      builder: (dialogCtx) => AlertDialog(
         title: const Text('Delete personal data?'),
         content: const Text(
           'This requests deletion of your account links and device tokens. '
@@ -497,24 +523,24 @@ class _GaddhaAlertAppState extends State<GaddhaAlertApp> {
         ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
+              onPressed: () => Navigator.pop(dialogCtx, false),
               child: const Text('Cancel')),
           ElevatedButton(
-              onPressed: () => Navigator.pop(ctx, true),
+              onPressed: () => Navigator.pop(dialogCtx, true),
               child: const Text('Request Deletion')),
         ],
       ),
     );
-    if (ok == true && mounted) {
+    if (ok == true) {
       try {
         await _api.requestDataDeletion();
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
+        if (!ctx.mounted) return;
+        ScaffoldMessenger.of(ctx).showSnackBar(
           const SnackBar(content: Text('Deletion request submitted.')),
         );
       } catch (_) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
+        if (!ctx.mounted) return;
+        ScaffoldMessenger.of(ctx).showSnackBar(
           const SnackBar(
             content: Text('Offline: could not submit deletion request. Retry later.'),
           ),

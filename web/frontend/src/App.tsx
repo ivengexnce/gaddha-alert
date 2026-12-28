@@ -653,207 +653,276 @@ export function App() {
             </div>
           )}
 
-          {tab === 'overview' && (
-            <div className="view-enter" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              {urgentCount > 0 && (
-                <div className="banner banner-danger" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <AlertTriangle size={16} />
-                    <strong>{urgentCount}</strong> critical or reopened hazard{urgentCount === 1 ? '' : 's'} need priority dispatch.
-                  </span>
-                  <button
-                    className="btn btn-sm btn-danger"
-                    onClick={() => {
-                      setSeverityFilter('critical');
-                      setTab('potholes');
-                    }}
-                  >
-                    Inspect Urgent
-                  </button>
-                </div>
-              )}
+          {tab === 'overview' && (() => {
+            const total = overview?.total_potholes ?? potholes.length;
+            const repaired = overview?.by_status?.repaired ?? 0;
+            const resolvedPct = total > 0 ? Math.round((repaired / total) * 100) : 0;
+            const activeDevs = overview?.active_devices ?? devices.length;
+            const confirmedCnt = overview?.by_status?.confirmed ?? 0;
+            const inRepairCnt = overview?.by_status?.in_repair ?? 0;
+            const manualCnt = overview?.manual_review_count ?? 0;
 
-              <div className="kpi-grid">
-                <div className="card kpi-card" onClick={() => setTab('potholes')}>
-                  <div className="kpi-top">
-                    <div className="kpi-label">Total Potholes</div>
-                    <div className="kpi-icon"><MapIcon size={15} /></div>
-                  </div>
-                  <div className="kpi-value">{overview?.total_potholes ?? potholes.length}</div>
-                  <div className="kpi-sub">across {deptSummary.length} road categories</div>
-                </div>
-                <div
-                  className={`card kpi-card ${(overview?.by_status?.confirmed ?? 0) > 0 ? 'is-warn' : ''}`}
-                  style={{ '--kpi-accent': 'var(--orange)' } as React.CSSProperties}
-                  onClick={() => { setStatusFilter('confirmed'); setTab('potholes'); }}
-                >
-                  <div className="kpi-top">
-                    <div className="kpi-label">Confirmed (2+ Dev)</div>
-                    <div className="kpi-icon"><CheckCircle2 size={15} /></div>
-                  </div>
-                  <div className="kpi-value">{overview?.by_status?.confirmed ?? 0}</div>
-                  <div className="kpi-sub">needs authority dispatch</div>
-                </div>
-                <div className="card kpi-card" onClick={() => setTab('repairs')}>
-                  <div className="kpi-top">
-                    <div className="kpi-label">In Repair</div>
-                    <div className="kpi-icon"><Wrench size={15} /></div>
-                  </div>
-                  <div className="kpi-value">{overview?.by_status?.in_repair ?? 0}</div>
-                  <div className="kpi-sub">awaiting photo proof</div>
-                </div>
-                <div
-                  className={`card kpi-card ${(overview?.manual_review_count ?? 0) > 0 ? 'is-alert' : ''}`}
-                  style={{ '--kpi-accent': 'var(--danger)' } as React.CSSProperties}
-                  onClick={() => { setRoadClassFilter('unknown'); setTab('potholes'); }}
-                >
-                  <div className="kpi-top">
-                    <div className="kpi-label">Manual Review</div>
-                    <div className="kpi-icon"><AlertTriangle size={15} /></div>
-                  </div>
-                  <div className="kpi-value">{overview?.manual_review_count ?? 0}</div>
-                  <div className="kpi-sub">
-                    {(overview?.manual_review_count ?? 0) > 0 ? 'unassigned — act now' : 'all auto-routed'}
-                  </div>
-                </div>
-                <div
-                  className={`card kpi-card ${(overview?.active_devices ?? devices.length) > 0 ? 'is-good' : ''}`}
-                  style={{ '--kpi-accent': 'var(--success)' } as React.CSSProperties}
-                  onClick={() => setTab('devices')}
-                >
-                  <div className="kpi-top">
-                    <div className="kpi-label">Active Devices</div>
-                    <div className="kpi-icon"><Cpu size={15} /></div>
-                  </div>
-                  <div className="kpi-value">{overview?.active_devices ?? devices.length}</div>
-                  <div className="kpi-sub">prototype + fleet units</div>
-                </div>
-                <div className="card kpi-card" onClick={() => setTab('reports')}>
-                  <div className="kpi-top">
-                    <div className="kpi-label">Total Reports</div>
-                    <div className="kpi-icon"><FileWarning size={15} /></div>
-                  </div>
-                  <div className="kpi-value">{overview?.total_reports ?? reports.length}</div>
-                  <div className="kpi-sub">verified report stream</div>
-                </div>
-              </div>
+            const roadCue: Record<string, string> = {
+              national_highway: 'Highway Blue',
+              state_highway: 'SH Green Sign',
+              city_road: 'Municipal Teal',
+              urban_road: 'Urban Violet',
+              suburban_road: 'Outer Orange',
+              village_road: 'Rural Leaf',
+              unknown: 'Needs Review',
+            };
 
-              <div className="card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8, flexWrap: 'wrap' }}>
-                  <h3 style={{ margin: 0, fontSize: 15 }}>Lifecycle Progress (Live DB Counts)</h3>
-                  <span className="badge badge-neutral">
-                    {overview?.total_potholes ?? potholes.length} tracked
-                  </span>
-                </div>
-                <div className="lifecycle-bar" aria-label="Lifecycle distribution">
-                  {Object.keys(STATUS_LABELS).map((k) => {
-                    const count = overview?.by_status?.[k] ?? 0;
-                    const total = Math.max(1, overview?.total_potholes ?? potholes.length);
-                    if (count === 0) return null;
-                    return (
-                      <div
-                        key={k}
-                        className="lifecycle-seg"
-                        style={{ width: `${(count / total) * 100}%`, background: lifecycleColors[k] }}
-                        title={`${STATUS_LABELS[k as PotholeStatus]}: ${count}`}
-                      />
-                    );
-                  })}
-                </div>
-                <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', marginTop: 12 }}>
-                  {Object.entries(STATUS_LABELS).map(([k, label]) => (
-                    <button
-                      key={k}
-                      className="btn btn-sm"
-                      onClick={() => {
-                        setStatusFilter(k);
-                        setTab('potholes');
-                      }}
-                    >
-                      <span className="swatch" style={{ background: lifecycleColors[k] }} />
-                      {label}: <strong>{overview?.by_status?.[k] ?? 0}</strong>
+            const priorityItems = [...potholes]
+              .filter((p) => p.status !== 'repaired')
+              .sort((a, b) => {
+                const score = (x: Pothole) =>
+                  (x.status === 'reopened' ? 100 : 0) +
+                  (x.severity === 'critical' ? 60 : x.severity === 'high' ? 35 : x.severity === 'medium' ? 15 : 0) +
+                  (x.needs_manual_owner_review ? 25 : 0);
+                return score(b) - score(a);
+              })
+              .slice(0, 4);
+
+            // Pure SVG Donut Ring geometry
+            const ringR = 54;
+            const ringC = 2 * Math.PI * ringR;
+            const ringOrder: PotholeStatus[] = [
+              'reopened',
+              'confirmed',
+              'reported',
+              'in_repair',
+              'awaiting_verification',
+              'pending',
+              'repaired',
+            ];
+            let accLen = 0;
+            const ringSegs = ringOrder.map((st) => {
+              const cnt = overview?.by_status?.[st] ?? potholes.filter((p) => p.status === st).length;
+              const len = total > 0 ? (cnt / total) * ringC : 0;
+              const seg = { st, cnt, len, offset: accLen, color: lifecycleColors[st] };
+              accLen += len;
+              return seg;
+            });
+
+            return (
+              <div className="view-enter" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                {/* SINGLE FOCAL HERO */}
+                <section className={`card home-hero ${urgentCount > 0 ? 'hero-urgent' : 'hero-calm'}`}>
+                  <div className="home-hero-main">
+                    <span className={`badge ${urgentCount > 0 ? 'badge-danger' : 'badge-success'}`}>
+                      {urgentCount > 0 ? `${urgentCount} Priority Alert${urgentCount === 1 ? '' : 's'}` : 'Queue Under Control'}
+                    </span>
+                    <h2 className="home-hero-title">
+                      {urgentCount > 0
+                        ? `${urgentCount} critical or reopened hazard${urgentCount === 1 ? '' : 's'} need dispatch now`
+                        : `${total} mapped hazard${total === 1 ? '' : 's'} actively tracked`}
+                    </h2>
+                    <p className="home-hero-sub">
+                      {resolvedPct}% repaired · {activeDevs} active sensor{activeDevs === 1 ? '' : 's'} · Helps reduce accident risk through verified road tracking.
+                    </p>
+                  </div>
+                  <div className="home-hero-actions">
+                    <button className="btn btn-primary" onClick={() => setTab('map')}>
+                      <MapIcon size={15} /> Open Live 3D Map
                     </button>
-                  ))}
-                </div>
-                <p style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 0, marginTop: 12 }}>
-                  Helps reduce accident risk. Rain, fog, night, and water-filled detection accuracy
-                  are unmeasured targets to test before public deployment.
-                </p>
-              </div>
+                    {urgentCount > 0 && (
+                      <button
+                        className="btn btn-danger"
+                        onClick={() => {
+                          setSeverityFilter('critical');
+                          setTab('potholes');
+                        }}
+                      >
+                        <AlertTriangle size={15} /> Inspect Urgent
+                      </button>
+                    )}
+                  </div>
+                </section>
 
-              <div className="overview-grid">
-                {/* Road-Type Colour Distribution Chart */}
+                {/* 4 TIGHT CORE KPIs */}
+                <div className="kpi-grid kpi-grid-4">
+                  <div className="card kpi-card" onClick={() => setTab('potholes')}>
+                    <div className="kpi-top">
+                      <div className="kpi-label">Total Hazards</div>
+                      <div className="kpi-icon"><MapIcon size={15} /></div>
+                    </div>
+                    <div className="kpi-value">{total}</div>
+                    <div className="kpi-sub">{deptSummary.length} active departments</div>
+                  </div>
+                  <div
+                    className={`card kpi-card ${confirmedCnt > 0 ? 'is-warn' : ''}`}
+                    style={{ '--kpi-accent': 'var(--orange)' } as React.CSSProperties}
+                    onClick={() => { setStatusFilter('confirmed'); setTab('potholes'); }}
+                  >
+                    <div className="kpi-top">
+                      <div className="kpi-label">Confirmed (2+ Dev)</div>
+                      <div className="kpi-icon"><CheckCircle2 size={15} /></div>
+                    </div>
+                    <div className="kpi-value">{confirmedCnt}</div>
+                    <div className="kpi-sub">ready to dispatch</div>
+                  </div>
+                  <div className="card kpi-card" onClick={() => setTab('repairs')}>
+                    <div className="kpi-top">
+                      <div className="kpi-label">In Repair</div>
+                      <div className="kpi-icon"><Wrench size={15} /></div>
+                    </div>
+                    <div className="kpi-value">{inRepairCnt}</div>
+                    <div className="kpi-sub">awaiting photo proof</div>
+                  </div>
+                  <div
+                    className={`card kpi-card ${manualCnt > 0 ? 'is-alert' : ''}`}
+                    style={{ '--kpi-accent': 'var(--danger)' } as React.CSSProperties}
+                    onClick={() => { setRoadClassFilter('unknown'); setTab('potholes'); }}
+                  >
+                    <div className="kpi-top">
+                      <div className="kpi-label">Manual Review</div>
+                      <div className="kpi-icon"><AlertTriangle size={15} /></div>
+                    </div>
+                    <div className="kpi-value">{manualCnt}</div>
+                    <div className="kpi-sub">{manualCnt > 0 ? 'unassigned — route now' : 'all auto-routed'}</div>
+                  </div>
+                </div>
+
+                {/* CHARTS ROW: Pure SVG Donut + Mnemonic Road-Type Bar Chart */}
+                <div className="overview-grid">
+                  <div className="card">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+                      <h3 style={{ margin: 0, fontSize: 15 }}>Lifecycle Status</h3>
+                      <span className="badge badge-neutral">Live DB</span>
+                    </div>
+                    <div className="donut-layout">
+                      <svg className="donut-svg" viewBox="0 0 140 140" role="img" aria-label={`Pothole lifecycle donut chart showing ${total} total hazards`}>
+                        <circle cx="70" cy="70" r={ringR} fill="none" stroke="var(--surface-alt)" strokeWidth="16" />
+                        {ringSegs.map((seg) =>
+                          seg.len > 0 ? (
+                            <circle
+                              key={seg.st}
+                              cx="70"
+                              cy="70"
+                              r={ringR}
+                              fill="none"
+                              stroke={seg.color}
+                              strokeWidth="16"
+                              strokeDasharray={`${Math.max(seg.len - 1.5, 1)} ${ringC}`}
+                              strokeDashoffset={-seg.offset}
+                              transform="rotate(-90 70 70)"
+                              style={{ cursor: 'pointer', transition: 'stroke-dasharray 450ms var(--ease)' }}
+                              onClick={() => {
+                                setStatusFilter(seg.st);
+                                setTab('potholes');
+                              }}
+                            >
+                              <title>{`${STATUS_LABELS[seg.st]}: ${seg.cnt}`}</title>
+                            </circle>
+                          ) : null,
+                        )}
+                        <text x="70" y="66" textAnchor="middle" className="donut-num">{total}</text>
+                        <text x="70" y="84" textAnchor="middle" className="donut-lbl">HAZARDS</text>
+                      </svg>
+                      <div className="donut-legend">
+                        {ringSegs.map((seg) => (
+                          <button
+                            key={seg.st}
+                            className="legend-row"
+                            onClick={() => {
+                              setStatusFilter(seg.st);
+                              setTab('potholes');
+                            }}
+                          >
+                            <span className="swatch" style={{ background: seg.color }} />
+                            <span>{STATUS_LABELS[seg.st]}</span>
+                            <strong>{seg.cnt}</strong>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Mnemonic Road-Class Distribution */}
+                  <div className="card">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                      <h3 style={{ margin: 0, fontSize: 15 }}>Road Types (Instant Colour Key)</h3>
+                      <span className="badge badge-neutral">Click → Map</span>
+                    </div>
+                    <div style={{ display: 'grid', gap: 5 }}>
+                      {roadClasses.map((rc) => {
+                        const count = overview?.by_road_class?.[rc.key] ?? potholes.filter((p) => p.road_class === rc.key).length;
+                        const pct = Math.round((count / maxClassCount) * 100);
+                        return (
+                          <button
+                            key={rc.key}
+                            className="bar-row"
+                            onClick={() => {
+                              setRoadClassFilter(rc.key);
+                              setTab('map');
+                            }}
+                            title={`${rc.label} — ${rc.department_name}`}
+                          >
+                            <span style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                              <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 700 }}>
+                                <span className="swatch" style={{ background: rc.color }} />
+                                {rc.short_label} · {rc.label.replace(' Highway', ' Hwy').replace(' Road', '')}
+                              </span>
+                              <span style={{ fontSize: 10, color: 'var(--muted)', paddingLeft: 16 }}>
+                                {roadCue[rc.key] ?? rc.short_label}
+                              </span>
+                            </span>
+                            <div className="bar-track">
+                              <div className="bar-fill" style={{ width: `${pct}%`, background: rc.color }} />
+                            </div>
+                            <strong style={{ textAlign: 'right', fontSize: 13 }}>{count}</strong>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* TOP PRIORITY ACTION QUEUE */}
                 <div className="card">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                    <h3 style={{ margin: 0, fontSize: 15 }}>By Road Type (Click to Map)</h3>
-                    <span className="badge badge-neutral">Auto-Classified</span>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+                    <h3 style={{ margin: 0, fontSize: 15 }}>Top Priority Queue</h3>
+                    <button className="btn btn-sm" onClick={() => setTab('potholes')}>View All ({potholes.length})</button>
                   </div>
-                  <div style={{ display: 'grid', gap: 4 }}>
-                    {roadClasses.map((rc) => {
-                      const count = overview?.by_road_class?.[rc.key] ?? potholes.filter((p) => p.road_class === rc.key).length;
-                      const pct = Math.round((count / maxClassCount) * 100);
-                      return (
-                        <button
-                          key={rc.key}
-                          className="bar-row"
-                          onClick={() => {
-                            setRoadClassFilter(rc.key);
-                            setTab('map');
-                          }}
-                        >
-                          <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 700 }}>
-                            <span className="swatch" style={{ background: rc.color }} />
-                            {rc.label}
-                          </span>
-                          <div className="bar-track">
-                            <div className="bar-fill" style={{ width: `${pct}%`, background: rc.color }} />
-                          </div>
-                          <strong style={{ textAlign: 'right', fontSize: 12.5 }}>{count}</strong>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Department Workload Matrix */}
-                <div className="card" style={{ overflowX: 'auto' }}>
-                  <h3 style={{ margin: '0 0 10px', fontSize: 15 }}>Department Workload (Simulated)</h3>
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Department</th>
-                        <th>Pending</th>
-                        <th>Conf/Rep</th>
-                        <th>In Work</th>
-                        <th>Fixed</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {deptSummary.map(([key, d]) => (
-                        <tr
-                          key={key}
-                          className="clickable"
-                          onClick={() => {
-                            setRoadClassFilter(key === 'manual_review' ? 'unknown' : key);
-                            setTab('potholes');
-                          }}
-                        >
-                          <td style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 600 }}>
-                            <span className="swatch" style={{ background: d.color }} />
-                            {d.name}
-                          </td>
-                          <td>{d.pending}</td>
-                          <td>{d.confirmed}</td>
-                          <td>{d.inRepair}</td>
-                          <td>{d.repaired}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  {priorityItems.length === 0 ? (
+                    <div className="empty-state" style={{ padding: '20px 12px' }}>
+                      <CheckCircle2 size={24} />
+                      <strong>No open hazards</strong>
+                      <span style={{ fontSize: 12.5 }}>All reported potholes are verified repaired.</span>
+                    </div>
+                  ) : (
+                    <div className="priority-grid">
+                      {priorityItems.map((p) => {
+                        const rc = roadClassMeta(roadClasses, p.road_class);
+                        const isCrit = p.severity === 'critical' || p.status === 'reopened';
+                        return (
+                          <button
+                            key={p.id}
+                            className="priority-card"
+                            style={{ borderLeftColor: rc.color }}
+                            onClick={() => openDetail(p.id)}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, alignItems: 'center' }}>
+                              <span className="road-chip" style={{ background: rc.color }}>{rc.short_label}</span>
+                              <span className={`badge ${isCrit ? 'badge-danger' : 'badge-orange'}`}>
+                                {p.status === 'reopened' ? 'REOPENED' : p.severity.toUpperCase()}
+                              </span>
+                            </div>
+                            <strong style={{ fontSize: 13, marginTop: 6, display: 'block', textAlign: 'left' }}>
+                              {p.road_name ?? rc.label}
+                            </strong>
+                            <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                              {p.report_count} report{p.report_count === 1 ? '' : 's'} · {STATUS_LABELS[p.status]}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {tab === 'map' && (
             <div className="view-enter" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>

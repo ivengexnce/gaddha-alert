@@ -1,7 +1,10 @@
 """Honest server-side privacy blur gate for uploaded report images.
 
-Never claims `blurred_server` unless an actual blur pass ran. If neither OpenCV
-nor Pillow is installed, leaves media `pending` so GET /image returns 403.
+Design rules:
+  - Never blur the bottom pothole region (destroys road-damage evidence).
+  - Never blur the entire image with Pillow (destroys pothole evidence).
+  - Only report `blurred_server` when actual OpenCV face + plate cascades run.
+  - Otherwise return `pending` so GET /api/v1/reports/{id}/image blocks access (403).
 """
 from __future__ import annotations
 
@@ -9,37 +12,41 @@ import pathlib
 
 
 def attempt_server_blur(image_path: pathlib.Path) -> str:
-    """Returns 'blurred_server' if blurred, or 'pending' if imaging libs unavailable."""
+    """Returns 'blurred_server' when face & plate cascades run, else 'pending' or 'failed'."""
     try:
         import cv2  # type: ignore
+    except ImportError:
+        return "pending"
 
+    try:
         img = cv2.imread(str(image_path))
         if img is None:
             return "failed"
-        h, w = img.shape[:2]
+
+        face_xml = pathlib.Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
+        plate_xml = pathlib.Path(cv2.data.haarcascades) / "haarcascade_russian_plate_number.xml"
+        if not face_xml.is_file() or not plate_xml.is_file():
+            # Do not claim complete face+plate anonymisation if either detector is absent.
+            return "pending"
+
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-        cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
-        if pathlib.Path(cascade_path).is_file():
-            faces = cv2.CascadeClassifier(cascade_path).detectMultiScale(gray, 1.1, 4)
-            for (x, y, fw, fh) in faces:
-                roi = img[y : y + fh, x : x + fw]
-                img[y : y + fh, x : x + fw] = cv2.GaussianBlur(roi, (51, 51), 30)
-        # Conservative lower-half privacy blur strip for plates when no plate detector is loaded
-        strip_y = int(h * 0.55)
-        img[strip_y:h, 0:w] = cv2.GaussianBlur(img[strip_y:h, 0:w], (35, 35), 18)
-        cv2.imwrite(str(image_path), img)
-        return "blurred_server"
-    except ImportError:
-        pass
+        for cascade_path, scale, neighbors, min_size in (
+            (face_xml, 1.1, 4, (24, 24)),
+            (plate_xml, 1.1, 3, (30, 12)),
+        ):
+            boxes = cv2.CascadeClassifier(str(cascade_path)).detectMultiScale(
+                gray,
+                scaleFactor=scale,
+                minNeighbors=neighbors,
+                minSize=min_size,
+            )
+            for (x, y, w, h) in boxes:
+                roi = img[y : y + h, x : x + w]
+                if roi.size > 0:
+                    img[y : y + h, x : x + w] = cv2.GaussianBlur(roi, (51, 51), 30)
 
-    try:
-        from PIL import Image, ImageFilter  # type: ignore
-
-        with Image.open(image_path) as im:
-            blurred = im.filter(ImageFilter.GaussianBlur(radius=12))
-            blurred.save(image_path)
+        if not cv2.imwrite(str(image_path), img):
+            return "failed"
         return "blurred_server"
-    except ImportError:
-        return "pending"
     except Exception:
         return "failed"

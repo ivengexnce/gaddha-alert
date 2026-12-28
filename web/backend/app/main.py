@@ -310,6 +310,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise _error(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "FILE_TOO_LARGE", str(exc))
         except ValueError as exc:
             raise _error(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "INVALID_MEDIA", str(exc))
+        # Security: never blindly trust client-declared `blurred_on_device` unless explicitly opted in
+        # via ALLOW_TRUST_ON_DEVICE_BLUR=true (for verified hardware attestation).
+        if blur_status == "blurred_on_device" and not cfg.trust_client_blur:
+            blur_status = "pending"
         if blur_status == "pending":
             blur_status = attempt_server_blur(UPLOADS_DIR / storage_key)
         now = utc_now_iso()

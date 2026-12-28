@@ -47,6 +47,8 @@ class HazardMonitorService : Service(), LocationListener, TextToSpeech.OnInitLis
         private const val MONITOR_NOTIF_ID = 4101
         private const val ALERT_NOTIF_ID = 4102
         private const val COOLDOWN_MS = 20_000L
+        private const val PREFS_NAME = "gaddha_monitor_prefs"
+        private const val PREFS_ZONES_KEY = "zones_json"
 
         @Volatile
         var isRunning: Boolean = false
@@ -68,6 +70,9 @@ class HazardMonitorService : Service(), LocationListener, TextToSpeech.OnInitLis
         createChannels()
         tts = TextToSpeech(this, this)
         locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        if (cachedZones.isEmpty()) {
+            loadZonesFromDisk()
+        }
     }
 
     override fun onInit(status: Int) {
@@ -85,17 +90,28 @@ class HazardMonitorService : Service(), LocationListener, TextToSpeech.OnInitLis
                 return START_NOT_STICKY
             }
             ACTION_UPDATE_ZONES -> {
-                intent.getStringExtra(EXTRA_ZONES_JSON)?.let { parseZones(it) }
-                return START_STICKY
+                intent.getStringExtra(EXTRA_ZONES_JSON)?.let { saveAndParseZones(it) }
+                return START_NOT_STICKY
             }
             else -> {
-                intent?.getStringExtra(EXTRA_ZONES_JSON)?.let { parseZones(it) }
-                startForeground(MONITOR_NOTIF_ID, buildMonitorNotification())
+                intent?.getStringExtra(EXTRA_ZONES_JSON)?.let { saveAndParseZones(it) }
+                if (cachedZones.isEmpty()) {
+                    loadZonesFromDisk()
+                }
+                // On Android 12+, starting a location foreground service after a background
+                // restart can throw SecurityException or ForegroundServiceStartNotAllowedException.
+                try {
+                    startForeground(MONITOR_NOTIF_ID, buildMonitorNotification())
+                } catch (_: Exception) {
+                    isRunning = false
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 startLocationUpdates()
                 isRunning = true
             }
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onDestroy() {
@@ -106,8 +122,23 @@ class HazardMonitorService : Service(), LocationListener, TextToSpeech.OnInitLis
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun parseZones(raw: String) {
-        try {
+    private fun saveAndParseZones(raw: String) {
+        if (parseZones(raw)) {
+            getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(PREFS_ZONES_KEY, raw)
+                .apply()
+        }
+    }
+
+    private fun loadZonesFromDisk() {
+        val raw = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(PREFS_ZONES_KEY, null) ?: return
+        parseZones(raw)
+    }
+
+    private fun parseZones(raw: String): Boolean {
+        return try {
             val arr = JSONArray(raw)
             val parsed = ArrayList<HazardZone>(arr.length())
             for (i in 0 until arr.length()) {
@@ -122,8 +153,10 @@ class HazardMonitorService : Service(), LocationListener, TextToSpeech.OnInitLis
                 )
             }
             cachedZones = parsed
+            true
         } catch (_: Exception) {
             // Keep previous zones on malformed update
+            false
         }
     }
 
@@ -189,7 +222,11 @@ class HazardMonitorService : Service(), LocationListener, TextToSpeech.OnInitLis
             .setAutoCancel(true)
             .setContentIntent(openIntent)
             .build()
-        nm.notify(ALERT_NOTIF_ID, notif)
+        try {
+            nm.notify(ALERT_NOTIF_ID, notif)
+        } catch (_: SecurityException) {
+            // Notification permission revoked; voice warning still fires below
+        }
         if (ttsReady) {
             tts?.speak(msg, TextToSpeech.QUEUE_FLUSH, null, "hazard_${zone.id}")
         }

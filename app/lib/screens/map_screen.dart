@@ -204,19 +204,6 @@ class _MapScreenState extends State<MapScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.isLoading && widget.potholes.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (widget.error != null && widget.potholes.isEmpty) {
-      return EmptyOrErrorView(
-        icon: Icons.error_outline,
-        title: 'Unable to load map data',
-        message: widget.error!,
-        actionLabel: 'Retry',
-        onAction: widget.onRefresh,
-      );
-    }
-
     final dark = Theme.of(context).brightness == Brightness.dark;
     final filtered = widget.potholes.where((p) {
       if (_roadFilter == 'all') return true;
@@ -228,12 +215,13 @@ class _MapScreenState extends State<MapScreen> {
     return SafeArea(
       child: Stack(
         children: [
-          // Full-screen interactive map
+          // Full-screen interactive map (always visible even when offline/unauthenticated)
           FlutterMap(
             mapController: _mapCtrl,
             options: MapOptions(
               initialCenter: LatLng(widget.currentLat, widget.currentLon),
               initialZoom: 15.8,
+              maxZoom: 21,
               onPositionChanged: (_, hasGesture) {
                 if (hasGesture && _followUser) {
                   setState(() => _followUser = false);
@@ -243,6 +231,8 @@ class _MapScreenState extends State<MapScreen> {
             children: [
               TileLayer(
                 urlTemplate: _tileUrl(),
+                maxNativeZoom: 19,
+                maxZoom: 21,
                 userAgentPackageName: 'in.gaddhaalert.app',
               ),
               if (routeToShow != null && routeToShow.polyline.length >= 2)
@@ -350,15 +340,62 @@ class _MapScreenState extends State<MapScreen> {
             top: 10,
             left: 12,
             right: 12,
-            child: widget.isNavigating && widget.navProgress != null
-                ? _buildTurnBanner(dark, widget.navProgress!)
-                : _buildSearchAndFilters(dark),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                widget.isNavigating && widget.navProgress != null
+                    ? _buildTurnBanner(dark, widget.navProgress!)
+                    : _buildSearchAndFilters(dark),
+                if (widget.error != null && !_showSuggestions) ...[
+                  const SizedBox(height: 6),
+                  Material(
+                    color: dark ? AppColors.warningBgDark : AppColors.warningBgLight,
+                    borderRadius: BorderRadius.circular(10),
+                    elevation: 2,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.cloud_off,
+                            size: 16,
+                            color: dark ? AppColors.warningDark : AppColors.warningLight,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              widget.error!,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: dark ? AppColors.warningDark : AppColors.warningLight,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          TextButton(
+                            style: TextButton.styleFrom(
+                              minimumSize: const Size(0, 32),
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                            ),
+                            onPressed: widget.onRefresh,
+                            child: const Text('Retry'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
 
-          // RIGHT-SIDE floating map controls (layer, recenter, scanner toggle)
+          // RIGHT-SIDE floating map controls (shift cleanly below error banner when visible)
           Positioned(
             right: 12,
-            top: widget.isNavigating ? 124 : 138,
+            top: (widget.isNavigating ? 124 : 138) +
+                (widget.error != null && !_showSuggestions ? 64 : 0),
             child: Column(
               children: [
                 _MapFab(

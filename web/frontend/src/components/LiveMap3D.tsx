@@ -409,7 +409,7 @@ export function LiveMap3D({
           'circle-stroke-width': 1.5,
           'circle-stroke-color': ['get', 'color'],
           'circle-stroke-opacity': 0.65,
-          'circle-pitch-alignment': 'map',
+          'circle-pitch-alignment': 'viewport',
         },
       });
 
@@ -417,6 +417,7 @@ export function LiveMap3D({
         id: 'potholes-3d-columns',
         type: 'fill-extrusion',
         source: 'potholes-ext',
+        minzoom: 16.5,
         layout: { visibility: is3D ? 'visible' : 'none' },
         paint: {
           'fill-extrusion-color': ['get', 'color'],
@@ -436,6 +437,7 @@ export function LiveMap3D({
           'circle-color': ['get', 'color'],
           'circle-stroke-width': 2.5,
           'circle-stroke-color': '#ffffff',
+          'circle-pitch-alignment': 'viewport',
         },
       });
 

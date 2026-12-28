@@ -240,11 +240,20 @@ class _GaddhaAlertAppState extends State<GaddhaAlertApp> {
           await BackgroundMonitorService.updateZones(_realPotholes);
         }
       }
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          _isOffline = e.statusCode >= 500;
+          _mapError = e.statusCode == 401
+              ? 'Sign in required (401) — tap Sign In in Settings or pass DEVICE_TOKEN.'
+              : 'API error (${e.statusCode}): ${e.message}';
+        });
+      }
     } catch (_) {
       if (mounted) {
         setState(() {
           _isOffline = true;
-          _mapError = 'Using cached potholes (backend unreachable). Sample data only loads inside Simulate mode.';
+          _mapError = 'Backend unreachable ($_apiBaseUrl) — check server & Wi-Fi.';
         });
       }
     } finally {

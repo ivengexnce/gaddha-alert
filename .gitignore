@@ -1,0 +1,42 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+kaggle.json
+
+# Datasets & local media uploads
+data/
+uploads/
+*.sqlite
+*.db
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Node / Web frontend
+node_modules/
+dist/
+build/
+.vite/
+*.local
+
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+app/build/
+app/android/.gradle/
+app/ios/Pods/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

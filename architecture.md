@@ -1,0 +1,108 @@
+# Architecture — Gaddha Alert
+
+> **Product:** AI-Based Smart Pothole Detection, Accident Risk Reduction & Road Mapping System
+> **Loop:** `Detect -> Warn -> Report -> Verify -> Repair -> Track`
+> **Safety framing:** This system **helps reduce accident risk**. It does not claim to prevent accidents.
+> **Detailed companion specs:** [docs/01-screens-and-flows.md](docs/01-screens-and-flows.md) · [docs/02-data-model-and-api.md](docs/02-data-model-and-api.md) · [docs/03-architecture-and-plan.md](docs/03-architecture-and-plan.md)
+
+---
+
+## 1. High-Level System Architecture
+
+All clients (`app/`, `web/frontend/`, `device/`) communicate **only** with the FastAPI backend over `/api/v1` (JSON/multipart over HTTPS). No client talks directly to the database or object storage.
+
+```mermaid
+flowchart LR
+    subgraph Edge["Field & Prototyping Clients"]
+        DEV["device/ (Pi 5 + AI Accelerator, Camera, IMU, GPS, Speaker)"]
+        APP["app/ (Flutter Android Prototype: Phone Sensors + Ride Sim)"]
+    end
+
+    subgraph Cloud["Backend Platform (web/backend/)"]
+        API["FastAPI REST API (/api/v1)"]
+        AUTH["Auth & RBAC (JWT + Hashed Device Tokens)"]
+        MERGE["Idempotent Report Ingest & 10 m Spatial Merge"]
+        BLUR["Privacy Gate (Face/Plate Blur Verification)"]
+        SIM["Simulated Authority Router (No Gov API Assumed)"]
+        DB[("PostgreSQL 16 + PostGIS 3.4")]
+        STORE["Private Object Storage (Blurred Media Only)"]
+    end
+
+    subgraph Web["Operations & Review (web/frontend/)"]
+        UI["React + TypeScript + Vite"]
+        MAP3D["Live 3D Map (MapLibre GL 3D Pitch/Buildings + Optional Google 3D Tiles via Env Key)"]
+    end
+
+    DEV -->|"HTTPS + Bearer Device Token"| API
+    APP -->|"HTTPS + JWT / Device Token"| API
+    UI -->|"HTTPS + JWT"| API
+    UI --- MAP3D
+    API --> AUTH
+    API --> MERGE
+    API --> BLUR
+    API --> SIM
+    MERGE --> DB
+    BLUR --> STORE
+```
+
+---
+
+## 2. Repository Structure
+
+```text
+gaddha-alert/
+  app/                  # Flutter (Android first): Ride, Map, Reports, Settings, offline queue, ride sim
+  web/
+    backend/            # Python FastAPI: /api/v1, PostGIS schema, auth/RBAC, merge & status engine
+    frontend/           # React + TypeScript + Vite: Overview, Live 3D Map, Potholes, Repairs, Devices, Reports
+  device/               # Reserved for Raspberry Pi 5 + AI accelerator runtime (Phase 6)
+  docs/                 # Phase 1 UX, data model, API contract & risk docs
+  architecture.md       # This file
+  database.md           # Database schema, PostGIS indexes & spatial rules
+  security.md           # Auth, RBAC, privacy, blurring, secrets & threat model
+  README.md             # Project Requirements Document (PRD v2)
+```
+
+---
+
+## 3. Component Responsibilities
+
+| Component | Stack | Core Responsibility | Explicit Non-Responsibility |
+|---|---|---|---|
+| `app/` | Flutter (Dart), Android first | Prototype detection (phone camera/GPS/IMU) & labelled Ride Simulation, large voice/visual warning (`"Pothole zone ahead. Slow down."`), local offline report queue, idempotent sync, moving lock (`>= 10 km/h`), `en`/`hi`/`mr` i18n | Not the final production hardware detector; never decides final authority repair verification |
+| `web/frontend/` | React 19, TypeScript, Vite, MapLibre GL (+ optional Google Maps 3D via `VITE_GOOGLE_MAPS_API_KEY`) | Officer & Admin console: KPIs, live 3D map with pitched camera/extruded buildings & hazard markers, pothole triage, repair verification workflow, simulated complaints routing, device registry, raw report stream, risk heatmap (clearly marked when preview/sample) | Never embeds API keys in source; never calls DB directly; never claims real government API integration |
+| `web/backend/` | Python, FastAPI, SQLAlchemy, PostGIS (optional SQLite dev adapter explicitly flagged) | Single API boundary (`/api/v1`), JWT + device token auth, RBAC, idempotent `report_id` ingest, `10 m` duplicate merge, 2-device confirmation, status state machine, reopen rule, simulated authority routing, data deletion | Never serves unblurred media; never fabricates AI depth or unmeasured weather accuracy |
+| `device/` | Python on Raspberry Pi 5 + AI accelerator, OpenCV | Final vehicle-mounted hardware: continuous capture, on-device blur, detector inference, IMU jolt capture, NMEA GPS, speaker TTS, offline queue | Deferred to Phases 5–6 after detector licence decision (`Apache-2.0` vs `AGPL-3.0`) |
+
+---
+
+## 4. Live 3D Map Strategy (No Hardcoded Keys)
+
+1. **Default — Zero-Key Live 3D Map (`MapLibre GL`):**
+   - Renders with pitched 3D camera (`pitch: 55°`, `bearing: -18°`), 3D extruded building layer (where vector tiles provide building heights), terrain-ready camera controls (orbit, tilt, zoom, reset north), interactive 3D-elevated pothole severity/status columns, clustering, and route/heatmap overlays.
+   - Light and dark vector styles matching the deep-teal design system.
+2. **Optional — Google Maps 3D Tiles / Vector 3D:**
+   - Activated **only** when `VITE_GOOGLE_MAPS_API_KEY` is provided in `web/frontend/.env` (never committed).
+   - If the key is absent, the UI keeps MapLibre GL active and clearly displays the active engine badge (`MapLibre 3D` vs `Google 3D`). No broken map canvas or fake Google branding.
+
+---
+
+## 5. Key Data Flows
+
+1. **On-Device Alert (zero server wait):** Vehicle speed & heading filter cached map potholes within `±35°` cone and dynamic braking distance (`1.5 s` reaction + `4 m/s²` braking estimate). Triggers `"Pothole zone ahead. Slow down."` — never *"swerve"*.
+2. **Offline-First Reporting:** Client creates UUIDv4 `report_id`, writes to local queue, posts `POST /api/v1/reports` on reconnect. Server `ON CONFLICT (report_id)` prevents duplicates on retries.
+3. **Duplicate Merge & Confirmation:** Reports within `10 m` (configurable `MERGE_RADIUS_M`) merge into one pothole. Second distinct device with `gps_accuracy_m <= 30 m` auto-transitions `pending -> confirmed`.
+4. **Simulated Authority Repair Loop:** `confirmed -> reported -> in_repair -> awaiting_verification (photo required) -> repaired`. New valid report after `repaired_at` auto-transitions to `reopened`.
+5. **AI & Dataset Licensing Boundary:** Dataset `vidishbijalwan/rdd2022-india-pothole-d40` (subset of RDD2022) is **CC BY-SA 4.0**. Ultralytics YOLO is **AGPL-3.0**. Production closed-source builds must evaluate **Apache-2.0** detectors (`YOLOX`, `RTMDet`, `RT-DETRv2`, `RF-DETR`, `D-FINE`) before Phase 5 training.
+
+---
+
+## 6. Runtime Constraints & Truthful Degradation
+
+| Condition | Behaviour |
+|---|---|
+| No PostgreSQL/PostGIS in local dev | Backend supports explicit `DATABASE_URL=sqlite:///...` dev mode using Haversine `10 m` merge, clearly tagged `storage_mode: "sqlite_dev"` in `/api/v1/health`. Production requires PostGIS. |
+| No `VITE_GOOGLE_MAPS_API_KEY` | Web uses MapLibre GL 3D style automatically with no errors. |
+| Offline / poor network | App queues reports locally and serves cached pothole map; web displays persistent offline banner with retry. |
+| Sample/seed data | Every seeded row carries `is_sample = true`; UI renders visible `SAMPLE DATA` / `SIMULATED AUTHORITY` badges. |
+| Rain, fog, night, water-filled | Marked **targets to test**; no unmeasured accuracy figures displayed. |

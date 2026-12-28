@@ -370,8 +370,8 @@ flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000 --dart-define=DEVICE
 | `web/backend`: live login (`officer` / `admin` from `.env`) | `PASSED` | `HTTP 200 OK` after fixing `seed.py` empty-users check |
 | `app/`: `flutter test` | `PASSED` | `00:01 +14: All tests passed!` (`camera_analyzer`, `navigation`, `sensor_gyro`, `warning_engine`, `widget_test` incl. `concentricRadius`) |
 | `app/`: `flutter analyze --no-fatal-infos lib/main.dart` | `PASSED` | `0` errors (`3` pre-existing deprecation `info` notices) |
-| `app/`: `flutter build apk --debug` | `NOT VERIFIED` (latest edits) | Prior build succeeded (`app-debug.apk`); rebuild to verify latest Kotlin/manifest/Dart fixes |
-| `web/backend`: real OpenCV face/plate blur | `NOT VERIFIED` | `opencv-python-headless>=4.10.0` added to `requirements.txt`; not yet installed in `.venv` |
+| `app/`: `flutter build apk --debug` | `PASSED` | `√ Built build\app\outputs\flutter-apk\app-debug.apk` (`90.8s`, incl. `HazardMonitorService.kt`, `TTS_SERVICE`, Gradle `3G/1G`, `main.dart` fixes) |
+| `web/backend`: real OpenCV face/plate blur | `PARTIAL` (safe fail-closed) | `opencv-python-headless 5.1.0` installed, **but ships `0` Haar XML cascades** (`CV2_DATA_FILES: []`). Gate safely returns `pending` (`403`) until face+plate models/XMLs are supplied |
 | `device/training/prepare_rdd2022.py` | `PASSED` (synthetic) | Grouping & manifest verified (`group_count=3`, `train=3`, `test=1`); `--download` not executed yet |
 | Secret scan & backend AST unused-import scan | `PASSED` | `0` hardcoded secrets; `0` unused imports |
 | Live PostgreSQL + PostGIS adapter | `NOT VERIFIED` | `D:\psql` (PG 19.0) is running with `pgcrypto`, **but `postgis` is not installed** |

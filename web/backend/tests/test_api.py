@@ -341,22 +341,33 @@ def test_media_privacy_gate_and_corridor_hazard_matching():
         headers={"Authorization": f"Bearer {d1_tok}"},
     ).status_code == 403
 
-    # Untrusted client claiming blurred_on_device MUST NOT bypass server privacy gate
+    # Upload a structurally valid PNG (with untrusted blur_status=blurred_on_device)
+    # Security contract: server MUST NOT blindly serve it unless real blur ran.
+    import struct, zlib
+    def _png_chunk(tag: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+    valid_png = (
+        b"\x89PNG\r\n\x1a\n"
+        + _png_chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 2, 8, 2, 0, 0, 0))
+        + _png_chunk(b"IDAT", zlib.compress(b"\x00\xff\x00\x00\x00\xff\x00\x00\x00\x00\x00\xff\xff\xff"))
+        + _png_chunk(b"IEND", b"")
+    )
     up_untrusted = client.post(
         f"/api/v1/reports/{rid}/image",
         headers={"Authorization": f"Bearer {d1_tok}"},
-        files={"file": ("p.png", tiny_png, "image/png")},
+        files={"file": ("p.png", valid_png, "image/png")},
         data={"blur_status": "blurred_on_device"},
     )
     assert up_untrusted.status_code == 201
-    if up_untrusted.json()["blur_status"] == "pending":
+    bs = up_untrusted.json()["blur_status"]
+    if bs in {"pending", "failed"}:
         assert up_untrusted.json()["image_url"] is None
         assert client.get(
             f"/api/v1/reports/{rid}/image",
             headers={"Authorization": f"Bearer {d1_tok}"},
         ).status_code == 403
     else:
-        assert up_untrusted.json()["blur_status"] == "blurred_server"
+        assert bs == "blurred_server"
         assert client.get(
             f"/api/v1/reports/{rid}/image",
             headers={"Authorization": f"Bearer {d1_tok}"},

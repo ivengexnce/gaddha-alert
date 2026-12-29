@@ -16,6 +16,7 @@ uploads/
 # Exported AI model weights (keep README / manifests only)
 models/*
 !models/README.md
+runs/
 *.pt
 *.pth
 *.onnx

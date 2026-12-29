@@ -18,6 +18,10 @@ def attempt_server_blur(image_path: pathlib.Path) -> str:
     except ImportError:
         return "pending"
 
+    if not hasattr(cv2, "CascadeClassifier") or not hasattr(cv2, "data"):
+        # OpenCV 5.x removed CascadeClassifier; fail closed until ONNX face+plate models are wired.
+        return "pending"
+
     try:
         img = cv2.imread(str(image_path))
         if img is None:

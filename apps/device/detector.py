@@ -71,7 +71,7 @@ class PotholeDetector:
         if self.model_path is None or not self.model_path.is_file():
             raise ModelNotLoadedError(
                 f"No ONNX weights found at {self.model_path}. "
-                "Train an Apache-2.0 detector (see device/training/train_apache2.md) and export ONNX first."
+                "Train an Apache-2.0 detector (see ai/training/train_apache2.md) and export ONNX first."
             )
         try:
             import onnxruntime as ort  # type: ignore

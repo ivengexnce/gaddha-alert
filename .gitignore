@@ -7,10 +7,21 @@
 kaggle.json
 
 # Datasets & local media uploads
-data/
+data/*
+!data/README.md
 uploads/
 *.sqlite
 *.db
+
+# Exported AI model weights (keep README / manifests only)
+models/*
+!models/README.md
+*.pt
+*.pth
+*.onnx
+*.hef
+*.tflite
+*.engine
 
 # Python
 __pycache__/
@@ -31,6 +42,9 @@ build/
 .flutter-plugins
 .flutter-plugins-dependencies
 .packages
+apps/mobile/build/
+apps/mobile/android/.gradle/
+apps/mobile/ios/Pods/
 app/build/
 app/android/.gradle/
 app/ios/Pods/

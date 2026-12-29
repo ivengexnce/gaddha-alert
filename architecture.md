@@ -9,13 +9,13 @@
 
 ## 1. High-Level System Architecture
 
-All clients (`app/`, `web/frontend/`, `device/`) communicate **only** with the FastAPI backend over `/api/v1` (JSON/multipart over HTTPS). No client talks directly to the database or object storage.
+All clients (`apps/mobile/`, `web/frontend/`, `apps/device/`) communicate **only** with the FastAPI backend over `/api/v1` (JSON/multipart over HTTPS). No client talks directly to the database or object storage.
 
 ```mermaid
 flowchart LR
     subgraph Edge["Field & Prototyping Clients"]
-        DEV["device/ (Pi 5 + AI Accelerator, Camera, IMU, GPS, Speaker)"]
-        APP["app/ (Flutter Android Prototype: Phone Sensors + Ride Sim)"]
+        DEV["apps/device/ (Pi 5 + AI Accelerator, Camera, IMU, GPS, Speaker)"]
+        APP["apps/mobile/ (Flutter Android Prototype: Phone Sensors + Ride Sim)"]
     end
 
     subgraph Cloud["Backend Platform (web/backend/)"]
@@ -51,15 +51,21 @@ flowchart LR
 
 ```text
 gaddha-alert/
-  app/                  # Flutter (Android first): Ride, Map, Reports, Settings, offline queue, ride sim
+  apps/
+    mobile/             # Flutter (Android first): Ride, Map & Nav, Reports, Settings, offline queue
+    device/             # Raspberry Pi 5 + AI accelerator runtime & detector unit tests
   web/
     backend/            # Python FastAPI: /api/v1, PostGIS schema, auth/RBAC, merge & status engine
     frontend/           # React + TypeScript + Vite: Overview, Live 3D Map, Potholes, Repairs, Devices, Reports
-  device/               # Reserved for Raspberry Pi 5 + AI accelerator runtime (Phase 6)
+  ai/
+    training/           # Phase 5 dataset prep, VOC->YOLO conversion, eval matrix, training guide
+  models/               # Exported model weights (gitignored) + README
+  data/                 # Local datasets & manifests (gitignored) + README
   docs/                 # Phase 1 UX, data model, API contract & risk docs
   architecture.md       # This file
   database.md           # Database schema, PostGIS indexes & spatial rules
   security.md           # Auth, RBAC, privacy, blurring, secrets & threat model
+  RUN.md                # Single copy-paste command guide
   README.md             # Project Requirements Document (PRD v2)
 ```
 
@@ -69,10 +75,10 @@ gaddha-alert/
 
 | Component | Stack | Core Responsibility | Explicit Non-Responsibility |
 |---|---|---|---|
-| `app/` | Flutter (Dart), Android first | Prototype detection (phone camera/GPS/IMU) & labelled Ride Simulation, large voice/visual warning (`"Pothole zone ahead. Slow down."`), local offline report queue, idempotent sync, moving lock (`>= 10 km/h`), `en`/`hi`/`mr` i18n | Not the final production hardware detector; never decides final authority repair verification |
+| `apps/mobile/` | Flutter (Dart), Android first | Prototype detection (phone camera/GPS/IMU) & labelled Ride Simulation, large voice/visual warning (`"Pothole zone ahead. Slow down."`), local offline report queue, idempotent sync, moving lock (`>= 10 km/h`), `en`/`hi`/`mr` i18n | Not the final production hardware detector; never decides final authority repair verification |
 | `web/frontend/` | React 19, TypeScript, Vite, MapLibre GL (+ optional Google Maps 3D via `VITE_GOOGLE_MAPS_API_KEY`) | Officer & Admin console: KPIs, live 3D map with pitched camera/extruded buildings & hazard markers, pothole triage, repair verification workflow, simulated complaints routing, device registry, raw report stream, risk heatmap (clearly marked when preview/sample) | Never embeds API keys in source; never calls DB directly; never claims real government API integration |
 | `web/backend/` | Python, FastAPI, SQLAlchemy, PostGIS (optional SQLite dev adapter explicitly flagged) | Single API boundary (`/api/v1`), JWT + device token auth, RBAC, idempotent `report_id` ingest, `10 m` duplicate merge, 2-device confirmation, status state machine, reopen rule, simulated authority routing, data deletion | Never serves unblurred media; never fabricates AI depth or unmeasured weather accuracy |
-| `device/` | Python on Raspberry Pi 5 + AI accelerator, OpenCV | Final vehicle-mounted hardware: continuous capture, on-device blur, detector inference, IMU jolt capture, NMEA GPS, speaker TTS, offline queue | Deferred to Phases 5–6 after detector licence decision (`Apache-2.0` vs `AGPL-3.0`) |
+| `apps/device/` | Python on Raspberry Pi 5 + AI accelerator, OpenCV | Final vehicle-mounted hardware: continuous capture, on-device blur, detector inference, IMU jolt capture, NMEA GPS, speaker TTS, offline queue | Deferred to Phase 6 after detector licence decision (`Apache-2.0` vs `AGPL-3.0`) |
 
 ---
 

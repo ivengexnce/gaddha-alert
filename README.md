@@ -257,16 +257,22 @@ For each condition, record:
 
 ```text
 gaddha-alert/
-  app/                # Flutter Android prototype (Ride, Map, Reports, Settings, offline queue, ride sim)
+  apps/
+    mobile/           # Flutter Android prototype (Ride, Map & Nav, Reports, Settings, offline queue)
+    device/           # Raspberry Pi 5 + AI accelerator edge runtime & detector tests
   web/
     backend/          # Python FastAPI (/api/v1), PostGIS SQL schema, SQLite dev mode, pytest suite
     frontend/         # React + TypeScript + Vite + lazy-loaded MapLibre GL Live 3D Map
-  device/             # Reserved for Raspberry Pi 5 + AI accelerator runtime (Phases 5–6)
+  ai/
+    training/         # RDD2022 prep, VOC->YOLO converter, Apache-2.0 guide, test matrix
+  models/             # Exported model weights (.onnx/.pt/.hef/.tflite gitignored) + README
+  data/               # Local datasets & split manifests (gitignored) + README
   docs/               # Phase 1 UX, data model, API contract & build plan
   architecture.md     # System architecture & live 3D map strategy
   database.md         # PostGIS schema, indexes & spatial merge rules
   security.md         # Auth, RBAC, privacy, blurring & secrets baseline
   AGENTS.md           # Repo engineering, audit & safety rules
+  RUN.md              # Master copy-paste PowerShell run guide
   system-diagram.svg  # Road workflow diagram
   README.md           # This document
 ```
@@ -275,8 +281,11 @@ gaddha-alert/
 |---|---|---|
 | `web/backend/` | Python, FastAPI, PostgreSQL + PostGIS schema (`sqlite_dev` local fallback) | Core API, security headers, login `429`, magic-byte upload checks & blur trust gate verified (`pytest` `10 passed`). `opencv-python-headless` listed in `requirements.txt` (pending install in `.venv`); PostGIS extension absent in local `D:\psql` (PG 19.0). |
 | `web/frontend/` | React 18, TypeScript, Vite, MapLibre GL `^5.24.1` (3D columns + heatmap + optional heading toggle) | Split command-center Sign-In, focal Home Hero, pure-SVG Donut Ring + mnemonic road-class charts, concentric radii, built cleanly (`npm audit`: `0 vulnerabilities`). |
-| `app/` | Flutter `3.50.4` (Dart `3.14.4`), Android first, `en`/`hi`/`mr` ARB, SQLite queue | `_deleteDataFlow` context fix, `HazardMonitorService` disk cache + `START_NOT_STICKY`, `TTS_SERVICE` manifest query, Gradle `3G/1G`, `flutter test` (`14 passed`), APK built earlier (pending rebuild after latest edits). |
-| `device/` | Python + Phase 5 dataset prep (`device/training/prepare_rdd2022.py`, `test_matrix.csv`) | Phase 5 prep scaffold verified on synthetic fixture; real dataset download, model training & Pi 5 runtime pending. |
+| `apps/mobile/` | Flutter `3.50.4` (Dart `3.14.4`), Android first, `en`/`hi`/`mr` ARB, SQLite queue | `_deleteDataFlow` context fix, `HazardMonitorService` disk cache + `START_NOT_STICKY`, `TTS_SERVICE` manifest query, Gradle `3G/1G`, `flutter test` (`14 passed`), APK built. |
+| `apps/device/` | Python on Raspberry Pi 5 + AI accelerator, OpenCV | `detector.py` (refuses fake output without ONNX weights) + `pytest` unit tests. |
+| `ai/training/` | Python dataset & training pipeline | `prepare_rdd2022.py` + `voc_to_yolo.py` verified on `1,530` real RDD2022 India `D40` images (`3,187` boxes, `0` skipped). |
+| `models/` | Exported model weights (gitignored) | Placeholder [models/README.md](models/README.md) — ready for Apache-2.0 exported weights. |
+| `data/` | Local datasets & manifests (gitignored) | Contains `rdd2022_manifest.json` + `rdd2022_d40_yolo/` locally (gitignored). |
 
 ---
 
@@ -338,9 +347,9 @@ npm run dev
 ```
 Open `http://localhost:5173`. Vite proxies `/api` to `http://127.0.0.1:8000`. Leave `VITE_GOOGLE_MAPS_API_KEY` blank in `.env` to use zero-key MapLibre GL 3D.
 
-### Flutter App (`app/` — requires Flutter 3.22+ & Android SDK)
+### Flutter App (`apps/mobile/` — requires Flutter 3.22+ & Android SDK)
 ```powershell
-cd app
+cd apps/mobile
 flutter pub get
 flutter gen-l10n
 flutter analyze
@@ -368,11 +377,11 @@ flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000 --dart-define=DEVICE
 | `web/frontend`: `npm audit --audit-level=low` | `PASSED` | `found 0 vulnerabilities` (upgraded `maplibre-gl` to `^5.24.1`) |
 | `web/backend`: `pytest -v` | `PASSED` | `10 passed, 1 warning in 1.98s` (auth/401, idempotency, 10 m merge, accuracy gate, 2-device confirm, RBAC `403`, transitions `409`, evidence gate, reopen, road routing, privacy blur gate, untrusted `blurred_on_device` downgrade, security headers, SQLi, upload magic bytes/UUID, login `429`) |
 | `web/backend`: live login (`officer` / `admin` from `.env`) | `PASSED` | `HTTP 200 OK` after fixing `seed.py` empty-users check |
-| `app/`: `flutter test` | `PASSED` | `00:01 +14: All tests passed!` (`camera_analyzer`, `navigation`, `sensor_gyro`, `warning_engine`, `widget_test` incl. `concentricRadius`) |
-| `app/`: `flutter analyze --no-fatal-infos lib/main.dart` | `PASSED` | `0` errors (`3` pre-existing deprecation `info` notices) |
-| `app/`: `flutter build apk --debug` | `PASSED` | `√ Built build\app\outputs\flutter-apk\app-debug.apk` (`90.8s`, incl. `HazardMonitorService.kt`, `TTS_SERVICE`, Gradle `3G/1G`, `main.dart` fixes) |
+| `apps/mobile/`: `flutter test` | `PASSED` | `00:01 +14: All tests passed!` (`camera_analyzer`, `navigation`, `sensor_gyro`, `warning_engine`, `widget_test` incl. `concentricRadius`) |
+| `apps/mobile/`: `flutter analyze --no-fatal-infos lib/main.dart` | `PASSED` | `0` errors (`3` pre-existing deprecation `info` notices) |
+| `apps/mobile/`: `flutter build apk --debug` | `PASSED` (pre-move) | `√ Built build\app\outputs\flutter-apk\app-debug.apk` (`90.8s`); re-run in `apps/mobile/` after folder move |
 | `web/backend`: real OpenCV face/plate blur | `PARTIAL` (safe fail-closed) | `opencv-python-headless 5.1.0` installed, **but ships `0` Haar XML cascades** (`CV2_DATA_FILES: []`). Gate safely returns `pending` (`403`) until face+plate models/XMLs are supplied |
-| `device/training/prepare_rdd2022.py` | `PASSED` (synthetic) | Grouping & manifest verified (`group_count=3`, `train=3`, `test=1`); `--download` not executed yet |
+| `ai/training/prepare_rdd2022.py` + `voc_to_yolo.py` | `PASSED` | `1,530` paired `720×720` images, `3,187` `D40` boxes, `0` skipped (`1,071 / 229 / 230` split) |
 | Secret scan & backend AST unused-import scan | `PASSED` | `0` hardcoded secrets; `0` unused imports |
 | Live PostgreSQL + PostGIS adapter | `NOT VERIFIED` | `D:\psql` (PG 19.0) is running with `pgcrypto`, **but `postgis` is not installed** |
 | Live Google Maps 3D Tiles | `NOT VERIFIED` | No `VITE_GOOGLE_MAPS_API_KEY` set; MapLibre GL 3D active by default |

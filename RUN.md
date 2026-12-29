@@ -73,14 +73,14 @@ Open **`http://localhost:5173`**. Sign in with `officer@demo.local` or `admin@de
 **Connected to backend:**
 ```powershell
 $env:Path = "D:\Android\flutter\bin;$env:Path"
-cd D:\github_repos\gaddha-alert\app
+cd D:\github_repos\gaddha-alert\apps\mobile
 flutter run -d emulator-5554 --dart-define=API_BASE_URL=http://10.0.2.2:8000 --dart-define=DEVICE_TOKEN=PASTE_TOKEN_1 --dart-define=DEVICE_ID=00000000-0000-4000-8000-000000000001
 ```
 
 **Offline / Ride Simulation only:**
 ```powershell
 $env:Path = "D:\Android\flutter\bin;$env:Path"
-cd D:\github_repos\gaddha-alert\app
+cd D:\github_repos\gaddha-alert\apps\mobile
 flutter run -d emulator-5554
 ```
 
@@ -92,7 +92,7 @@ flutter run -d emulator-5554
 
 ```powershell
 $env:Path = "D:\Android\flutter\bin;$env:Path"
-cd D:\github_repos\gaddha-alert\app
+cd D:\github_repos\gaddha-alert\apps\mobile
 flutter run -d PHONE_SERIAL_OR_IP --dart-define=API_BASE_URL=http://YOUR_PC_IP:8000 --dart-define=DEVICE_TOKEN=PASTE_TOKEN_2 --dart-define=DEVICE_ID=00000000-0000-4000-8000-000000000002
 ```
 
@@ -114,7 +114,7 @@ npm audit --audit-level=low
 
 # Flutter static analysis, unit/widget tests & debug APK build
 $env:Path = "D:\Android\flutter\bin;$env:Path"
-cd D:\github_repos\gaddha-alert\app
+cd D:\github_repos\gaddha-alert\apps\mobile
 flutter gen-l10n
 flutter analyze --no-fatal-infos
 flutter test
@@ -123,7 +123,7 @@ flutter build apk --debug
 
 Install an already-built APK manually without rebuilding:
 ```powershell
-D:\Android\Sdk\platform-tools\adb.exe -s emulator-5554 install -r D:\github_repos\gaddha-alert\app\build\app\outputs\flutter-apk\app-debug.apk
+D:\Android\Sdk\platform-tools\adb.exe -s emulator-5554 install -r D:\github_repos\gaddha-alert\apps\mobile\build\app\outputs\flutter-apk\app-debug.apk
 D:\Android\Sdk\platform-tools\adb.exe -s emulator-5554 shell monkey -p com.example.gaddha_alert_app -c android.intent.category.LAUNCHER 1
 ```
 
@@ -134,9 +134,10 @@ D:\Android\Sdk\platform-tools\adb.exe -s emulator-5554 shell monkey -p com.examp
 ```powershell
 cd D:\github_repos\gaddha-alert
 pip install kagglehub
-python device/training/prepare_rdd2022.py --download
+python ai/training/prepare_rdd2022.py --download
+python ai/training/voc_to_yolo.py
 # Or inspect an existing local dataset folder:
-python device/training/prepare_rdd2022.py --dataset-dir D:\path\to\rdd2022
+python ai/training/prepare_rdd2022.py --dataset-dir D:\path\to\rdd2022
 ```
 
 *(Outputs manifest to `data/rdd2022_manifest.json`, gitignored. Decide detector licence — Apache-2.0 `YOLOX`/`RTMDet`/`RT-DETRv2`/`RF-DETR`/`D-FINE` vs Ultralytics `AGPL-3.0` — before training.)*
@@ -148,8 +149,8 @@ python device/training/prepare_rdd2022.py --dataset-dir D:\path\to\rdd2022
 | Problem | Fix |
 |---|---|
 | `flutter : The term 'flutter' is not recognized` | Run `$env:Path = "D:\Android\flutter\bin;$env:Path"` or restart PowerShell/IDE |
-| `Timeout waiting to lock build logic queue` (`buildLogic.lock`) | Run `cd D:\github_repos\gaddha-alert\app\android; .\gradlew.bat --stop`, wait 2 s, delete `app\android\.gradle\noVersion\buildLogic.lock`, retry |
-| `Could not close incremental caches` (Kotlin on Windows) | Already mitigated via `kotlin.incremental=false` in `app/android/gradle.properties`; if stale, remove `app\build\*\kotlin` |
+| `Timeout waiting to lock build logic queue` (`buildLogic.lock`) | Run `cd D:\github_repos\gaddha-alert\apps\mobile\android; .\gradlew.bat --stop`, wait 2 s, delete `apps\mobile\android\.gradle\noVersion\buildLogic.lock`, retry |
+| `Could not close incremental caches` (Kotlin on Windows) | Already mitigated via `kotlin.incremental=false` in `apps/mobile/android/gradle.properties`; if stale, remove `apps\mobile\build\*\kotlin` |
 | `Android sdkmanager did not install ...` (`;` error) | Use `D:\Android\Sdk\cmdline-tools\latest\bin\android.exe --sdk=D:\Android\Sdk sdk install platforms/android-36 build-tools/28.0.3 ndk/28.2.13676358` |
 | App gets `401 Unauthorized` on `/reports`, `/potholes`, `/route` | Relaunch with a valid `--dart-define=DEVICE_TOKEN=...` matching an active DB device |
 | Uploaded photos return `403 MEDIA_NOT_BLURRED` | Expected until `opencv-python-headless` is installed (`pip install -r requirements.txt`) and face + plate cascades run cleanly |

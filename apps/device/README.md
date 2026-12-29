@@ -1,4 +1,4 @@
-# Device Software (`device/` — Reserved for Phases 5–6)
+# Device Software (`apps/device/` — Reserved for Phase 6)
 
 Final vehicle-mounted unit: Raspberry Pi 5 + AI accelerator, hooded camera, IMU motion sensor, GPS, speaker, offline SQLite queue, on-device face/plate blur, and HTTPS sync to `/api/v1/reports`.
 

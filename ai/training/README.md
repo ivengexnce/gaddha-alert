@@ -1,4 +1,4 @@
-# Phase 5 — AI Model Prep (`device/training/`)
+# Phase 5 — AI Model Training (`ai/training/`)
 
 ## Dataset & Licence Tracking
 - **Primary public baseline:** `vidishbijalwan/rdd2022-india-pothole-d40` (India `D40` pothole subset of RDD2022) — **CC BY-SA 4.0** (attribution required; share-alike applies to remixed/redistributed datasets).
@@ -21,9 +21,9 @@
 ## Run Instructions
 ```powershell
 pip install kagglehub
-python device/training/prepare_rdd2022.py --download
-python device/training/voc_to_yolo.py
+python ai/training/prepare_rdd2022.py --download
+python ai/training/voc_to_yolo.py
 # Or inspect an already-downloaded folder:
-python device/training/prepare_rdd2022.py --dataset-dir D:\path\to\rdd2022
+python ai/training/prepare_rdd2022.py --dataset-dir D:\path\to\rdd2022
 ```
 *(Never commit `data/`, raw images, trained weights, or `kaggle.json`.)*

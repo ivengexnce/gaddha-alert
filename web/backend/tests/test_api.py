@@ -390,6 +390,104 @@ def test_media_privacy_gate_and_corridor_hazard_matching():
         corridor_m=35.0,
     )
     assert [h["id"] for h in hits] == ["near"]
+    assert "plus_code" in hits[0] and "+" in hits[0]["plus_code"]
+    assert 40.0 < hits[0]["distance_from_start_m"] < 90.0
+
+
+def test_plus_code_and_route_alternative_labeling():
+    from app.navigation import _label_route_alternatives
+    from app.plus_code import encode_plus_code
+
+    # Known Open Location Code reference: Merlion Fountain, Singapore
+    assert encode_plus_code(1.286785, 103.854503) == "6PH57VP3+PR"
+    assert "+" in encode_plus_code(19.076452, 72.877729)
+
+    labeled = _label_route_alternatives(
+        [
+            {"route_index": 0, "duration_s": 300.0, "hazard_count": 4, "hazard_score": 10},
+            {"route_index": 1, "duration_s": 360.0, "hazard_count": 1, "hazard_score": 2},
+            {"route_index": 2, "duration_s": 420.0, "hazard_count": 3, "hazard_score": 6},
+        ]
+    )
+    assert labeled[0]["label"] == "Fastest"
+    assert labeled[1]["label"] == "Fewest potholes"
+    assert labeled[2]["label"] == "Alt 3"
+
+
+def test_repair_photo_upload_persists_and_is_rbac_protected():
+    import struct, zlib
+    from app.navigation import UPLOADS_DIR
+
+    client, devs = _make_client()
+    d1_id, d1_tok = devs["d1"]
+    d2_id, d2_tok = devs["d2"]
+    rider_tok = _login(client, "rider@test.local", "pass-rider")
+    officer_tok = _login(client, "officer@test.local", "pass-officer")
+
+    r1 = client.post(
+        "/api/v1/reports",
+        headers={"Authorization": f"Bearer {d1_tok}"},
+        json=_report_payload(d1_id, 19.07645, 72.87773),
+    )
+    pid = r1.json()["pothole_id"]
+    client.post(
+        "/api/v1/reports",
+        headers={"Authorization": f"Bearer {d2_tok}"},
+        json=_report_payload(d2_id, 19.07646, 72.87774),
+    )
+    client.patch(
+        f"/api/v1/potholes/{pid}/status",
+        headers={"Authorization": f"Bearer {officer_tok}"},
+        json={"status": "reported"},
+    )
+    client.patch(
+        f"/api/v1/potholes/{pid}/status",
+        headers={"Authorization": f"Bearer {officer_tok}"},
+        json={"status": "in_repair"},
+    )
+
+    def _chunk(tag: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+    valid_png = (
+        b"\x89PNG\r\n\x1a\n"
+        + _chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 2, 8, 2, 0, 0, 0))
+        + _chunk(b"IDAT", zlib.compress(b"\x00\xff\x00\x00\x00\xff\x00\x00\x00\x00\x00\xff\xff\xff"))
+        + _chunk(b"IEND", b"")
+    )
+
+    up = client.post(
+        f"/api/v1/potholes/{pid}/repair-evidence/upload",
+        headers={"Authorization": f"Bearer {officer_tok}"},
+        files={"file": ("repair.png", valid_png, "image/png")},
+        data={"notes": "Cold-mix patch completed"},
+    )
+    assert up.status_code == 201
+    ev_id = up.json()["id"]
+    img_url = up.json()["image_url"]
+    assert img_url == f"/api/v1/repair-evidence/{ev_id}/image"
+
+    # Detail fetch returns saved evidence with real image_url
+    detail = client.get(f"/api/v1/potholes/{pid}", headers={"Authorization": f"Bearer {officer_tok}"})
+    assert detail.status_code == 200
+    assert detail.json()["repair_evidence"][0]["image_url"] == img_url
+
+    # Rider cannot read officer-only repair preview; officer can
+    assert client.get(img_url, headers={"Authorization": f"Bearer {rider_tok}"}).status_code == 403
+    assert client.get(img_url, headers={"Authorization": f"Bearer {officer_tok}"}).status_code == 200
+
+    # Status transition to awaiting_verification succeeds now that real evidence exists
+    mv = client.patch(
+        f"/api/v1/potholes/{pid}/status",
+        headers={"Authorization": f"Bearer {officer_tok}"},
+        json={"status": "awaiting_verification"},
+    )
+    assert mv.status_code == 200
+    assert mv.json()["status"] == "awaiting_verification"
+
+    # Clean up test file
+    saved = UPLOADS_DIR / up.json()["storage_key"]
+    if saved.exists():
+        saved.unlink()
 
 
 def test_in_app_device_provisioning():
@@ -468,5 +566,31 @@ def test_login_rate_limiting_returns_429():
         assert res.headers.get("cache-control") == "no-store"
     blocked = client.post("/api/v1/auth/login", json={"email": "admin@test.local", "password": "wrong"})
     assert blocked.status_code == 429
+
+
+def test_public_report_status_lookup_is_zero_pii():
+    client, devs = _make_client()
+    d1_id, d1_tok = devs["d1"]
+    payload = _report_payload(d1_id, 19.07645, 72.87773)
+    rid = payload["report_id"]
+    created = client.post("/api/v1/reports", headers={"Authorization": f"Bearer {d1_tok}"}, json=payload)
+    assert created.status_code == 201
+
+    # Invalid UUID -> 400
+    assert client.get("/api/v1/public/reports/not-a-uuid/status").status_code == 400
+    # Missing valid UUID -> 404
+    assert client.get("/api/v1/public/reports/00000000-0000-4000-8000-000000000099/status").status_code == 404
+    # Valid report_id without auth -> 200 and zero PII
+    pub = client.get(f"/api/v1/public/reports/{rid}/status")
+    assert pub.status_code == 200
+    data = pub.json()
+    assert data["report_id"] == rid
+    assert data["status"] == "pending"
+    assert data["simulated_authority"] is True
+    assert "+" in data["plus_code"]
+    assert "device_id" not in data
+    assert "owner_user_id" not in data
+    assert "email" not in data
+
 
 

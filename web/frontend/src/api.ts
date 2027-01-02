@@ -1,6 +1,8 @@
 import type {
   DeviceRow,
+  NavRouteResponse,
   OverviewStats,
+  PlaceSuggestion,
   Pothole,
   PotholeDetail,
   PotholeStatus,
@@ -153,6 +155,33 @@ export const api = {
       body: JSON.stringify({ storage_key: storageKey, notes }),
     }),
 
+  uploadRepairEvidencePhoto: async (
+    token: string,
+    id: string,
+    file: File,
+    notes: string,
+  ): Promise<{ id: string; image_url: string; blur_status: string; size_bytes: number }> => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('notes', notes);
+    const res = await fetch(`${BASE}/api/v1/potholes/${id}/repair-evidence/upload`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: form,
+    });
+    if (!res.ok) {
+      let msg = `Upload failed (${res.status})`;
+      try {
+        const body = await res.json();
+        msg = body?.error?.message ?? msg;
+      } catch {
+        // ignore non-JSON body
+      }
+      throw new ApiError(res.status, msg);
+    }
+    return res.json();
+  },
+
   roadOwners: (token: string) => request<{ items: RoadOwner[] }>('/road-owners', token),
 
   devices: (token: string) => request<{ items: DeviceRow[] }>('/devices', token),
@@ -176,4 +205,23 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ is_false_report: isFalse, reason }),
     }),
+
+  geocode: (token: string, query: string, limit = 5) =>
+    request<{ items: PlaceSuggestion[]; source: string; offline?: boolean }>(
+      `/geocode?q=${encodeURIComponent(query)}&limit=${limit}`,
+      token,
+    ),
+
+  route: (
+    token: string,
+    startLat: number,
+    startLon: number,
+    endLat: number,
+    endLon: number,
+    profile: 'driving' | 'cycling' = 'driving',
+  ) =>
+    request<NavRouteResponse>(
+      `/route?start_lat=${startLat.toFixed(6)}&start_lon=${startLon.toFixed(6)}&end_lat=${endLat.toFixed(6)}&end_lon=${endLon.toFixed(6)}&profile=${profile}`,
+      token,
+    ),
 };

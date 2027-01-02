@@ -15,6 +15,7 @@ from .config import Settings, load_settings
 from .db import Database, utc_now_iso
 from .geo import parse_bbox
 from .navigation import MAX_IMAGE_BYTES, UPLOADS_DIR, compute_route, geocode_place, save_report_image
+from .plus_code import encode_plus_code
 from .privacy_blur import attempt_server_blur
 from .road_classifier import ROAD_CLASSES, ROAD_CLASS_MAP, classify_road, lookup_osm_road, snap_to_nearest_road
 from .schemas import (
@@ -269,6 +270,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "id": r["id"],
                 "lat": r["lat"],
                 "lon": r["lon"],
+                "plus_code": encode_plus_code(r["lat"], r["lon"]),
                 "status": r["status"],
                 "severity": r["severity"],
                 "road_class": r["road_class"],
@@ -413,6 +415,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "id": r["id"],
                 "lat": r["lat"],
                 "lon": r["lon"],
+                "plus_code": encode_plus_code(r["lat"], r["lon"]),
                 "status": r["status"],
                 "severity": r["severity"],
                 "road_class": r["road_class"],
@@ -433,6 +436,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "contractor_name": r["contractor_name"],
                 "warranty_end_date": r["warranty_end_date"],
                 "is_sample": bool(r["is_sample"]),
+                "created_at": r["created_at"],
                 "updated_at": r["updated_at"],
             }
             for r in rows
@@ -473,6 +477,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             ).fetchall()
 
         data = dict(p)
+        data["plus_code"] = encode_plus_code(data["lat"], data["lon"])
         data["road_color"] = ROAD_CLASS_MAP.get(data.get("road_class", "unknown"), ROAD_CLASS_MAP["unknown"])["color"]
         data["needs_manual_owner_review"] = bool(data["needs_manual_owner_review"])
         data["is_sample"] = bool(data["is_sample"])
@@ -492,7 +497,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         data["image_url"] = f"/api/v1/reports/{has_media['report_id']}/image" if has_media else None
         data["reports"] = [dict(r) for r in reports]
         data["status_history"] = [dict(h) for h in history]
-        data["repair_evidence"] = [dict(e) for e in evidence]
+        ev_rows = []
+        for e in evidence:
+            ed = dict(e)
+            sk = str(ed.get("storage_key") or "")
+            ed["image_url"] = (
+                f"/api/v1/repair-evidence/{ed['id']}/image"
+                if sk.startswith("repairs/") and (UPLOADS_DIR / sk).is_file()
+                else None
+            )
+            ev_rows.append(ed)
+        data["repair_evidence"] = ev_rows
         return data
 
     @app.post("/api/v1/potholes/auto-route")
@@ -581,6 +596,72 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         return {"id": eid, "pothole_id": pothole_id, "decision": "pending", "created_at": now}
 
+    @app.post("/api/v1/potholes/{pothole_id}/repair-evidence/upload", status_code=201)
+    async def upload_repair_evidence_photo(
+        pothole_id: str,
+        file: UploadFile = File(...),
+        notes: str = Form(default=""),
+        actor: Actor = Depends(require_roles("officer", "admin")),
+    ):
+        with db.connect() as conn:
+            exists = conn.execute("SELECT id FROM potholes WHERE id = ?", (pothole_id,)).fetchone()
+        if exists is None:
+            raise _error(status.HTTP_404_NOT_FOUND, "NOT_FOUND", "Pothole not found.")
+        eid = str(uuid.uuid4())
+        content = await file.read(MAX_IMAGE_BYTES + 1)
+        try:
+            filename, mime = save_report_image(eid, content, file.content_type or "")
+        except OverflowError as exc:
+            raise _error(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "FILE_TOO_LARGE", str(exc))
+        except ValueError as exc:
+            raise _error(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "INVALID_MEDIA", str(exc))
+        repairs_dir = (UPLOADS_DIR / "repairs").resolve()
+        repairs_dir.mkdir(parents=True, exist_ok=True)
+        src = (UPLOADS_DIR / filename).resolve()
+        dst = (repairs_dir / filename).resolve()
+        src.replace(dst)
+        blur_status = attempt_server_blur(dst)
+        storage_key = f"repairs/{filename}"
+        now = utc_now_iso()
+        with db.connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO repair_evidence (id, pothole_id, uploaded_by, storage_key, notes, decision, created_at)
+                VALUES (?, ?, ?, ?, ?, 'pending', ?)
+                """,
+                (eid, pothole_id, actor.id, storage_key, notes.strip() or None, now),
+            )
+        return {
+            "id": eid,
+            "pothole_id": pothole_id,
+            "storage_key": storage_key,
+            "mime_type": mime,
+            "size_bytes": len(content),
+            "blur_status": blur_status,
+            "notes": notes.strip() or None,
+            "decision": "pending",
+            "image_url": f"/api/v1/repair-evidence/{eid}/image",
+            "created_at": now,
+        }
+
+    @app.get("/api/v1/repair-evidence/{evidence_id}/image")
+    def get_repair_evidence_image(
+        evidence_id: str,
+        _actor: Actor = Depends(require_roles("officer", "admin")),
+    ):
+        with db.connect() as conn:
+            ev = conn.execute(
+                "SELECT storage_key FROM repair_evidence WHERE id = ?", (evidence_id,)
+            ).fetchone()
+        if ev is None or not str(ev["storage_key"]).startswith("repairs/"):
+            raise _error(status.HTTP_404_NOT_FOUND, "NOT_FOUND", "Repair photo not found.")
+        path = (UPLOADS_DIR / ev["storage_key"]).resolve()
+        repairs_dir = (UPLOADS_DIR / "repairs").resolve()
+        if path.parent != repairs_dir or not path.is_file():
+            raise _error(status.HTTP_404_NOT_FOUND, "NOT_FOUND", "Stored repair photo missing.")
+        ext_mime = {".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
+        return FileResponse(path, media_type=ext_mime.get(path.suffix.lower(), "application/octet-stream"))
+
     @app.get("/api/v1/road-owners")
     def list_road_owners(_actor: Actor = Depends(get_actor)):
         with db.connect() as conn:
@@ -653,6 +734,58 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 (limit,),
             ).fetchall()
         return {"items": [dict(r) for r in rows]}
+
+    @app.get("/api/v1/public/reports/{report_id}/status")
+    def public_report_status(report_id: str):
+        """Read-only, zero-PII status lookup by Report ID (no login required)."""
+        try:
+            normalized = str(uuid.UUID(report_id))
+        except ValueError:
+            raise _error(status.HTTP_400_BAD_REQUEST, "INVALID_REPORT_ID", "report_id must be a valid UUID.")
+
+        with db.connect() as conn:
+            row = conn.execute(
+                """
+                SELECT r.report_id, r.pothole_id, r.source, r.captured_at, r.is_sample AS report_is_sample,
+                       r.road_name_hint, p.lat, p.lon, p.status, p.severity, p.road_class,
+                       p.simulated_complaint_ref, p.report_count, p.distinct_device_count,
+                       p.updated_at, p.is_sample, ro.name AS road_owner_name
+                FROM reports r
+                JOIN potholes p ON p.id = r.pothole_id
+                LEFT JOIN road_owners ro ON ro.id = p.road_owner_id
+                WHERE r.report_id = ?
+                """,
+                (normalized,),
+            ).fetchone()
+            if row is None:
+                raise _error(status.HTTP_404_NOT_FOUND, "NOT_FOUND", "No report found for that Report ID.")
+            history = conn.execute(
+                "SELECT to_status, created_at FROM status_history WHERE pothole_id = ? ORDER BY created_at ASC",
+                (row["pothole_id"],),
+            ).fetchall()
+
+        road_class = row["road_class"] or "unknown"
+        road_meta = ROAD_CLASS_MAP.get(road_class, ROAD_CLASS_MAP["unknown"])
+        return {
+            "report_id": row["report_id"],
+            "pothole_id": row["pothole_id"],
+            "status": row["status"],
+            "severity": row["severity"],
+            "road_class": road_class,
+            "road_color": road_meta["color"],
+            "road_name": row["road_name_hint"],
+            "road_owner_name": row["road_owner_name"],
+            "simulated_complaint_ref": row["simulated_complaint_ref"],
+            "plus_code": encode_plus_code(row["lat"], row["lon"]),
+            "source": row["source"],
+            "captured_at": row["captured_at"],
+            "updated_at": row["updated_at"],
+            "report_count": row["report_count"],
+            "distinct_device_count": row["distinct_device_count"],
+            "is_sample": bool(row["is_sample"] or row["report_is_sample"]),
+            "simulated_authority": True,
+            "status_timeline": [{"status": h["to_status"], "at": h["created_at"]} for h in history],
+        }
 
     @app.post("/api/v1/reports/{report_id}/flag")
     def flag_report(

@@ -16,6 +16,9 @@ uploads/
 # Exported AI model weights (keep README / manifests only)
 models/*
 !models/README.md
+trial-version/outputs/
+trial-version/custom_models/
+.audit-quarantine/
 runs/
 *.pt
 *.pth
@@ -46,6 +49,8 @@ build/
 apps/mobile/build/
 apps/mobile/android/.gradle/
 apps/mobile/ios/Pods/
+mobile-citizen/build/
+mobile-citizen/android/.gradle/
 app/build/
 app/android/.gradle/
 app/ios/Pods/

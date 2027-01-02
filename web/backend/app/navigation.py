@@ -15,6 +15,7 @@ import uuid
 from typing import Any
 
 from .geo import haversine_m
+from .plus_code import encode_plus_code
 
 ALLOWED_IMAGE_MIMES: dict[str, str] = {
     "image/jpeg": ".jpg",
@@ -60,10 +61,10 @@ def geocode_place(query: str, limit: int = 5, timeout_s: float = 5.0) -> dict[st
         }
 
 
-def _point_to_segment_distance_m(
+def _point_to_segment_projection(
     plat: float, plon: float, alat: float, alon: float, blat: float, blon: float
-) -> float:
-    """Equirectangular local projection distance from point P to segment AB."""
+) -> tuple[float, float]:
+    """Equirectangular local projection returning (perp_dist_m, along_seg_m)."""
     cos_lat = max(math.cos(math.radians(plat)), 0.01)
     mx = (plon - alon) * 111_000.0 * cos_lat
     my = (plat - alat) * 111_000.0
@@ -71,11 +72,16 @@ def _point_to_segment_distance_m(
     dy = (blat - alat) * 111_000.0
     seg_len_sq = dx * dx + dy * dy
     if seg_len_sq < 1e-6:
-        return math.hypot(mx, my)
+        return math.hypot(mx, my), 0.0
     t = max(0.0, min(1.0, (mx * dx + my * dy) / seg_len_sq))
     cx = t * dx
     cy = t * dy
-    return math.hypot(mx - cx, my - cy)
+    seg_len = math.sqrt(seg_len_sq)
+    return math.hypot(mx - cx, my - cy), t * seg_len
+
+
+def _severity_weight(severity: str | None) -> int:
+    return {"critical": 4, "high": 3, "medium": 2, "low": 1}.get(str(severity or "low"), 1)
 
 
 def find_hazards_along_route(
@@ -104,14 +110,15 @@ def find_hazards_along_route(
         for i in range(len(polyline) - 1):
             a_lat, a_lon = polyline[i]
             b_lat, b_lon = polyline[i + 1]
-            d = _point_to_segment_distance_m(plat, plon, a_lat, a_lon, b_lat, b_lon)
+            d, along_seg = _point_to_segment_projection(plat, plon, a_lat, a_lon, b_lat, b_lon)
             if d < best_dist:
                 best_dist = d
-                best_along_m = cum_m[i] + haversine_m(a_lat, a_lon, plat, plon)
+                best_along_m = cum_m[i] + along_seg
         if best_dist <= corridor_m:
             matched.append(
                 {
                     **p,
+                    "plus_code": p.get("plus_code") or encode_plus_code(plat, plon),
                     "distance_from_start_m": round(best_along_m, 1),
                     "distance_from_route_m": round(best_dist, 1),
                 }
@@ -136,6 +143,68 @@ def _format_instruction(step: dict[str, Any]) -> str:
     return f"{mtype} {mod}".strip() if mod else mtype
 
 
+def _parse_osrm_route(
+    rt: dict[str, Any],
+    start_lat: float,
+    start_lon: float,
+    osrm_profile: str,
+    potholes: list[dict[str, Any]],
+    index: int,
+) -> dict[str, Any]:
+    coords = rt["geometry"]["coordinates"]  # [lon, lat]
+    polyline = [[float(c[1]), float(c[0])] for c in coords]
+    steps: list[dict[str, Any]] = []
+    for leg in rt.get("legs") or []:
+        for st in leg.get("steps") or []:
+            loc = (st.get("maneuver") or {}).get("location") or [start_lon, start_lat]
+            steps.append(
+                {
+                    "instruction": _format_instruction(st),
+                    "road_name": st.get("name") or "",
+                    "distance_m": round(float(st.get("distance", 0.0)), 1),
+                    "duration_s": round(float(st.get("duration", 0.0)), 1),
+                    "maneuver_type": (st.get("maneuver") or {}).get("type", "continue"),
+                    "modifier": (st.get("maneuver") or {}).get("modifier"),
+                    "lat": float(loc[1]),
+                    "lon": float(loc[0]),
+                }
+            )
+    hazards = find_hazards_along_route(polyline, potholes)
+    hazard_score = sum(_severity_weight(h.get("severity")) for h in hazards)
+    rating = "caution" if len(hazards) >= 3 else ("moderate" if hazards else "clear")
+    return {
+        "route_index": index,
+        "label": "Fastest" if index == 0 else f"Alt {index}",
+        "source": "osrm_live",
+        "profile": osrm_profile,
+        "distance_m": round(float(rt.get("distance", 0.0)), 1),
+        "duration_s": round(float(rt.get("duration", 0.0)), 1),
+        "polyline": polyline,
+        "steps": steps,
+        "hazards": hazards,
+        "hazard_count": len(hazards),
+        "hazard_score": hazard_score,
+        "road_condition": rating,
+    }
+
+
+def _label_route_alternatives(parsed: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if not parsed:
+        return parsed
+    fastest = min(parsed, key=lambda r: r["duration_s"])
+    safest = min(parsed, key=lambda r: (r["hazard_score"], r["hazard_count"], r["duration_s"]))
+    for i, r in enumerate(parsed):
+        if r is safest and r is fastest and len(parsed) > 1:
+            r["label"] = "Fastest · Fewest potholes"
+        elif r is fastest:
+            r["label"] = "Fastest"
+        elif r is safest and (r["hazard_score"] < fastest["hazard_score"] or r["hazard_count"] < fastest["hazard_count"]):
+            r["label"] = "Fewest potholes"
+        else:
+            r["label"] = f"Alt {i + 1}"
+    return parsed
+
+
 def compute_route(
     start_lat: float,
     start_lon: float,
@@ -149,7 +218,7 @@ def compute_route(
     url = (
         f"https://router.project-osrm.org/route/v1/{osrm_profile}/"
         f"{start_lon:.6f},{start_lat:.6f};{end_lon:.6f},{end_lat:.6f}"
-        f"?overview=full&geometries=geojson&steps=true"
+        f"?overview=full&geometries=geojson&steps=true&alternatives=true"
     )
     req = urllib.request.Request(
         url, headers={"User-Agent": "GaddhaAlertPrototype/0.1 (road-safety-demo)"}
@@ -157,48 +226,26 @@ def compute_route(
     try:
         with urllib.request.urlopen(req, timeout=timeout_s) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-        routes = data.get("routes") or []
+        routes = (data.get("routes") or [])[:3]
         if not routes:
             raise ValueError("No route found")
-        rt = routes[0]
-        coords = rt["geometry"]["coordinates"]  # [lon, lat]
-        polyline = [[float(c[1]), float(c[0])] for c in coords]
-        steps: list[dict[str, Any]] = []
-        for leg in rt.get("legs") or []:
-            for st in leg.get("steps") or []:
-                loc = (st.get("maneuver") or {}).get("location") or [start_lon, start_lat]
-                steps.append(
-                    {
-                        "instruction": _format_instruction(st),
-                        "road_name": st.get("name") or "",
-                        "distance_m": round(float(st.get("distance", 0.0)), 1),
-                        "duration_s": round(float(st.get("duration", 0.0)), 1),
-                        "maneuver_type": (st.get("maneuver") or {}).get("type", "continue"),
-                        "modifier": (st.get("maneuver") or {}).get("modifier"),
-                        "lat": float(loc[1]),
-                        "lon": float(loc[0]),
-                    }
-                )
-        hazards = find_hazards_along_route(polyline, potholes)
-        rating = "caution" if len(hazards) >= 3 else ("moderate" if hazards else "clear")
-        return {
-            "source": "osrm_live",
-            "profile": osrm_profile,
-            "distance_m": round(float(rt.get("distance", 0.0)), 1),
-            "duration_s": round(float(rt.get("duration", 0.0)), 1),
-            "polyline": polyline,
-            "steps": steps,
-            "hazards": hazards,
-            "hazard_count": len(hazards),
-            "road_condition": rating,
-        }
+        parsed = _label_route_alternatives(
+            [_parse_osrm_route(rt, start_lat, start_lon, osrm_profile, potholes, i) for i, rt in enumerate(routes)]
+        )
+        primary = dict(parsed[0])
+        primary["destination_plus_code"] = encode_plus_code(end_lat, end_lon)
+        primary["alternatives"] = parsed
+        return primary
     except Exception as exc:
         # Honest straight-line fallback clearly tagged offline_fallback
         fallback_line = [[start_lat, start_lon], [end_lat, end_lon]]
         dist = haversine_m(start_lat, start_lon, end_lat, end_lon)
         est_speed_ms = 6.5 if osrm_profile == "cycling" else 8.3
         hazards = find_hazards_along_route(fallback_line, potholes, corridor_m=60.0)
-        return {
+        hazard_score = sum(_severity_weight(h.get("severity")) for h in hazards)
+        fallback = {
+            "route_index": 0,
+            "label": "Offline preview",
             "source": "offline_fallback",
             "profile": osrm_profile,
             "distance_m": round(dist, 1),
@@ -228,8 +275,14 @@ def compute_route(
             ],
             "hazards": hazards,
             "hazard_count": len(hazards),
+            "hazard_score": hazard_score,
             "road_condition": "caution" if len(hazards) >= 3 else ("moderate" if hazards else "clear"),
             "fallback_reason": f"OSRM unavailable ({type(exc).__name__})",
+        }
+        return {
+            **fallback,
+            "destination_plus_code": encode_plus_code(end_lat, end_lon),
+            "alternatives": [fallback],
         }
 
 

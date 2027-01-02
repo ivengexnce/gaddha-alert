@@ -43,7 +43,7 @@ interface Props {
   ) => Promise<void>;
   onOverrideRoadClass: (roadClass: RoadClass, roadName: string, reason: string) => Promise<void>;
   onAutoRoute: () => Promise<void>;
-  onAddEvidence: (storageKey: string, notes: string) => Promise<void>;
+  onUploadEvidence: (file: File, notes: string) => Promise<void>;
   onToast: (msg: string, tone?: 'info' | 'success' | 'warning' | 'danger') => void;
 }
 
@@ -60,20 +60,57 @@ export function PotholeDrawer({
   onTransition,
   onOverrideRoadClass,
   onAutoRoute,
-  onAddEvidence,
+  onUploadEvidence,
   onToast,
 }: Props) {
   const [reason, setReason] = useState('');
   const [contractor, setContractor] = useState('');
   const [warrantyEnd, setWarrantyEnd] = useState('');
-  const [evidenceKey, setEvidenceKey] = useState('blurred/repair-photo-sample.jpg');
+  const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
   const [evidenceNotes, setEvidenceNotes] = useState('');
+  const [evidenceBlobs, setEvidenceBlobs] = useState<Record<string, string>>({});
   const [editRoadClass, setEditRoadClass] = useState<RoadClass>('unknown');
   const [editRoadName, setEditRoadName] = useState('');
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const [osmChecking, setOsmChecking] = useState(false);
   const [imageBlobUrl, setImageBlobUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const createdUrls: string[] = [];
+    setEvidenceBlobs({});
+    const list = detail?.repair_evidence?.filter((e) => Boolean(e.image_url)) ?? [];
+    if (list.length === 0) return;
+    const base = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
+    Promise.all(
+      list.map(async (ev) => {
+        try {
+          const res = await fetch(`${base}${ev.image_url}`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (!res.ok) return null;
+          const blob = await res.blob();
+          const u = URL.createObjectURL(blob);
+          createdUrls.push(u);
+          return [ev.id, u] as const;
+        } catch {
+          return null;
+        }
+      }),
+    ).then((pairs) => {
+      if (!active) return;
+      const next: Record<string, string> = {};
+      for (const p of pairs) {
+        if (p) next[p[0]] = p[1];
+      }
+      setEvidenceBlobs(next);
+    });
+    return () => {
+      active = false;
+      createdUrls.forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, [detail?.repair_evidence, token]);
 
   useEffect(() => {
     let active = true;
@@ -376,9 +413,15 @@ export function PotholeDrawer({
                   {detail.status === 'in_repair' && (
                     <div style={{ display: 'grid', gap: 6, paddingTop: 6, borderTop: '1px solid var(--border)' }}>
                       <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-                        Repair photo reference required before awaiting verification:
+                        Upload a real repair photo (JPEG, PNG, or WebP, max 5 MB) before moving to verification:
                       </span>
-                      <input className="input" value={evidenceKey} onChange={(e) => setEvidenceKey(e.target.value)} />
+                      <input
+                        className="input"
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        capture="environment"
+                        onChange={(e) => setEvidenceFile(e.target.files?.[0] ?? null)}
+                      />
                       <input
                         className="input"
                         placeholder="Verification notes"
@@ -387,15 +430,48 @@ export function PotholeDrawer({
                       />
                       <button
                         className="btn"
-                        disabled={busy}
+                        disabled={busy || !evidenceFile}
                         onClick={async () => {
+                          if (!evidenceFile) return;
                           setBusy(true);
-                          await onAddEvidence(evidenceKey, evidenceNotes);
+                          await onUploadEvidence(evidenceFile, evidenceNotes);
+                          setEvidenceFile(null);
+                          setEvidenceNotes('');
                           setBusy(false);
                         }}
                       >
-                        Attach Repair Evidence
+                        Upload Repair Photo
                       </button>
+                      <span style={{ fontSize: 10.5, color: 'var(--muted)' }}>
+                        Saved to backend disk &amp; database (officer/admin auth-only preview until face/plate blur models are added).
+                      </span>
+                    </div>
+                  )}
+
+                  {detail.repair_evidence.length > 0 && (
+                    <div style={{ display: 'grid', gap: 6, paddingTop: 6, borderTop: '1px solid var(--border)' }}>
+                      <strong style={{ fontSize: 12 }}>
+                        Saved Repair Photos ({detail.repair_evidence.length})
+                      </strong>
+                      {detail.repair_evidence.map((ev) => (
+                        <div key={ev.id} className="card" style={{ padding: 8, background: 'var(--surface-alt)' }}>
+                          {evidenceBlobs[ev.id] ? (
+                            <img
+                              src={evidenceBlobs[ev.id]}
+                              alt="Uploaded repair evidence"
+                              style={{ width: '100%', maxHeight: 150, objectFit: 'cover', borderRadius: 8, display: 'block' }}
+                            />
+                          ) : (
+                            <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                              {ev.image_url ? 'Loading photo…' : `Legacy ref: ${ev.storage_key} (no file stored)`}
+                            </div>
+                          )}
+                          <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>
+                            {ev.notes ? `${ev.notes} · ` : ''}
+                            {new Date(ev.created_at).toLocaleString()}
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   )}
 

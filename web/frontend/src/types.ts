@@ -61,6 +61,7 @@ export interface Pothole {
   id: string;
   lat: number;
   lon: number;
+  plus_code?: string;
   status: PotholeStatus;
   severity: Severity;
   road_class: RoadClass;
@@ -81,6 +82,7 @@ export interface Pothole {
   contractor_name: string | null;
   warranty_end_date: string | null;
   is_sample: boolean;
+  created_at?: string;
   updated_at: string;
 }
 
@@ -122,6 +124,7 @@ export interface RepairEvidenceRow {
   notes: string | null;
   decision: 'pending' | 'approved' | 'rejected';
   decision_reason: string | null;
+  image_url?: string | null;
   created_at: string;
 }
 
@@ -173,6 +176,34 @@ export interface OverviewStats {
   has_sample_data: boolean;
   simulated_authority: boolean;
   storage_mode: string;
+}
+
+export interface PlaceSuggestion {
+  display_name: string;
+  lat: number;
+  lon: number;
+  type?: string;
+  road_name?: string | null;
+}
+
+export interface RouteAlternative {
+  route_index: number;
+  label: string;
+  source: string;
+  profile: string;
+  distance_m: number;
+  duration_s: number;
+  polyline: [number, number][]; // [lat, lon]
+  hazard_count: number;
+  hazard_score?: number;
+  road_condition: 'clear' | 'moderate' | 'caution';
+  steps: { instruction: string; road_name: string; distance_m: number; duration_s: number }[];
+}
+
+export interface NavRouteResponse extends RouteAlternative {
+  destination_plus_code?: string;
+  fallback_reason?: string;
+  alternatives?: RouteAlternative[];
 }
 
 export const NEXT_STATUSES: Record<PotholeStatus, PotholeStatus[]> = {

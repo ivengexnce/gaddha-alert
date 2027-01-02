@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+  <title>Gaddha Alert — Live Pothole Camera</title>
+  <style>
+    :root {
+      --bg: #050b0d;
+      --glass: rgba(13, 24, 28, 0.58);
+      --glass-strong: rgba(9, 17, 21, 0.72);
+      --border: rgba(148, 210, 214, 0.2);
+      --text: #eef7f7;
+      --muted: #93b0b5;
+      --primary: #2dd4bf;
+      --primary-soft: rgba(45, 212, 191, 0.16);
+      --amber: #fbbf24;
+      --amber-soft: rgba(251, 191, 36, 0.2);
+      --danger: #fb7185;
+      --outer-r: 20px;
+      --inner-r: 10px; /* max(outer/2, outer - 1px border - 10px padding) = 10px */
+      --blur: blur(18px) saturate(145%);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background:
+        radial-gradient(800px 500px at 15% 10%, rgba(45, 212, 191, 0.18), transparent 60%),
+        radial-gradient(700px 460px at 88% 85%, rgba(56, 189, 248, 0.16), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .stage {
+      position: fixed; inset: 0; display: grid; place-items: center; overflow: hidden;
+    }
+    video, #overlay, #snap {
+      position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+    }
+    #snap { display: none; }
+    #overlay { pointer-events: none; }
+
+    .glass {
+      background: linear-gradient(180deg, rgba(255,255,255,0.08) 0%, rgba(255,255,255,0.01) 100%), var(--glass);
+      border: 1px solid var(--border);
+      backdrop-filter: var(--blur);
+      -webkit-backdrop-filter: var(--blur);
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    }
+
+    /* Top HUD */
+    .hud-top {
+      position: fixed; top: max(12px, env(safe-area-inset-top)); left: 12px; right: 12px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; z-index: 10;
+      padding: 10px; border-radius: var(--outer-r);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .brand-dot {
+      width: 34px; height: 34px; border-radius: var(--inner-r); flex-shrink: 0;
+      background: linear-gradient(135deg, #2dd4bf, #0ea5e9); color: #031518;
+      display: grid; place-items: center; font-weight: 900; font-size: 16px;
+      box-shadow: 0 4px 16px rgba(45, 212, 191, 0.35);
+    }
+    .brand-title { font-size: 14px; font-weight: 800; line-height: 1.15; white-space: nowrap; }
+    .brand-sub { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+    .pills { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 6px 10px; border-radius: 999px; font-size: 11px; font-weight: 800;
+      border: 1px solid var(--border); background: rgba(5, 11, 13, 0.55); color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+    .pill-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+    .pill-dot.live { background: #4ade80; box-shadow: 0 0 10px rgba(74, 222, 128, 0.7); }
+
+    /* Safety Alert Banner */
+    .alert-banner {
+      position: fixed; top: calc(max(12px, env(safe-area-inset-top)) + 68px); left: 12px; right: 12px;
+      z-index: 10; display: none; align-items: center; justify-content: center; gap: 8px;
+      padding: 12px 16px; border-radius: 14px;
+      background: rgba(120, 53, 15, 0.72); border: 1px solid rgba(251, 191, 36, 0.55);
+      backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+      color: #fef3c7; font-size: 14px; font-weight: 800; text-align: center;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    }
+    .alert-banner.show { display: flex; }
+
+    /* Empty / Start Overlay */
+    .idle-card {
+      position: relative; z-index: 5; width: min(360px, calc(100vw - 32px));
+      padding: 20px; border-radius: var(--outer-r); text-align: center;
+      display: grid; gap: 10px;
+    }
+    .idle-card h1 { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; }
+    .idle-card p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
+    .idle-badge {
+      justify-self: center; font-size: 10.5px; font-weight: 800; letter-spacing: 0.6px;
+      padding: 4px 10px; border-radius: 999px; color: var(--primary);
+      background: var(--primary-soft); border: 1px solid rgba(45, 212, 191, 0.3);
+      text-transform: uppercase;
+    }
+
+    /* Bottom Glass Control Dock */
+    .hud-bottom {
+      position: fixed; bottom: max(12px, env(safe-area-inset-bottom)); left: 12px; right: 12px;
+      z-index: 10; padding: 10px; border-radius: var(--outer-r);
+      display: grid; gap: 10px;
+    }
+    .slider-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 2px 4px; font-size: 12px; font-weight: 700; color: var(--muted);
+    }
+    .slider-row input[type="range"] { flex: 1; accent-color: var(--primary); }
+    .btn-row { display: grid; grid-template-columns: 1fr auto auto auto; gap: 8px; }
+    button, .file-btn {
+      appearance: none; border: 1px solid var(--border); border-radius: var(--inner-r);
+      min-height: 52px; padding: 0 14px; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+      font: inherit; font-size: 13.5px; font-weight: 800; color: var(--text);
+      background: rgba(255, 255, 255, 0.06);
+      transition: transform 120ms ease, background 150ms ease, border-color 150ms ease;
+    }
+    button:active, .file-btn:active { transform: scale(0.97); }
+    .btn-primary {
+      background: linear-gradient(135deg, #2dd4bf, #0ea5e9);
+      color: #031518; border-color: transparent;
+      box-shadow: 0 8px 24px rgba(45, 212, 191, 0.28);
+    }
+    .btn-danger {
+      background: rgba(251, 113, 133, 0.22);
+      border-color: rgba(251, 113, 133, 0.5); color: #ffe4e6;
+    }
+    .btn-icon { width: 52px; padding: 0; font-size: 17px; }
+    #fileInput { display: none; }
+    .foot-note {
+      font-size: 10px; color: var(--muted); text-align: center; letter-spacing: 0.2px;
+    }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <video id="video" playsinline autoplay muted></video>
+    <img id="snap" alt="Uploaded road preview" />
+    <canvas id="overlay"></canvas>
+
+    <div class="idle-card glass" id="idleCard">
+      <div class="idle-badge">No Login · OpenCV + YOLO</div>
+      <h1>Live Pothole Detector</h1>
+      <p>Point your rear camera at the road to detect potholes live. Helps reduce accident risk.</p>
+      <p id="statusMsg" style="font-size:12px;color:#fbbf24;display:none;"></p>
+    </div>
+  </div>
+
+  <header class="hud-top glass">
+    <div class="brand">
+      <div class="brand-dot">G</div>
+      <div>
+        <div class="brand-title">Gaddha Alert</div>
+        <div class="brand-sub">RDD2022 · Live Cam</div>
+      </div>
+    </div>
+    <div class="pills">
+      <div class="pill"><span class="pill-dot" id="liveDot"></span><span id="fpsPill">-- ms</span></div>
+      <div class="pill" id="countPill">0 found</div>
+    </div>
+  </header>
+
+  <div class="alert-banner" id="alertBanner" role="status" aria-live="polite">
+    ⚠ Pothole zone ahead. Slow down.
+  </div>
+
+  <footer class="hud-bottom glass">
+    <div class="slider-row">
+      <span>Sensitivity</span>
+      <input id="confSlider" type="range" min="0.15" max="0.75" step="0.05" value="0.30" />
+      <span id="confVal" style="color:var(--text);min-width:34px;text-align:right;">30%</span>
+    </div>
+    <div class="btn-row">
+      <button id="toggleBtn" class="btn-primary">Start Camera</button>
+      <button id="flipBtn" class="btn-icon" title="Flip camera" aria-label="Flip camera">⇄</button>
+      <button id="muteBtn" class="btn-icon" title="Toggle voice alert" aria-label="Toggle voice alert">🔊</button>
+      <label class="file-btn btn-icon" for="fileInput" title="Test a photo" aria-label="Test a photo">🖼</label>
+      <input id="fileInput" type="file" accept="image/*" />
+    </div>
+    <div class="foot-note">Dataset: RDD2022 (CC BY-SA 4.0) · Base model: YOLO11n (AGPL-3.0) · Helps reduce accident risk</div>
+  </footer>
+
+  <canvas id="captureCanvas" style="display:none;"></canvas>
+
+  <script>
+    const video = document.getElementById('video');
+    const snap = document.getElementById('snap');
+    const overlay = document.getElementById('overlay');
+    const octx = overlay.getContext('2d');
+    const capture = document.getElementById('captureCanvas');
+    const cctx = capture.getContext('2d');
+    const toggleBtn = document.getElementById('toggleBtn');
+    const flipBtn = document.getElementById('flipBtn');
+    const muteBtn = document.getElementById('muteBtn');
+    const fileInput = document.getElementById('fileInput');
+    const confSlider = document.getElementById('confSlider');
+    const confVal = document.getElementById('confVal');
+    const fpsPill = document.getElementById('fpsPill');
+    const countPill = document.getElementById('countPill');
+    const liveDot = document.getElementById('liveDot');
+    const alertBanner = document.getElementById('alertBanner');
+    const idleCard = document.getElementById('idleCard');
+    const statusMsg = document.getElementById('statusMsg');
+
+    let stream = null;
+    let running = false;
+    let inFlight = false;
+    let facingMode = 'environment';
+    let muted = false;
+    let lastSpokenAt = 0;
+
+    function showStatus(msg) {
+      statusMsg.textContent = msg;
+      statusMsg.style.display = msg ? 'block' : 'none';
+    }
+
+    function speakAlert() {
+      if (muted || !('speechSynthesis' in window)) return;
+      const now = Date.now();
+      if (now - lastSpokenAt < 5000) return;
+      lastSpokenAt = now;
+      try {
+        const u = new SpeechSynthesisUtterance('Pothole zone ahead. Slow down.');
+        u.rate = 1.02;
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(u);
+      } catch (_) {}
+    }
+
+    function resizeOverlay() {
+      const dpr = window.devicePixelRatio || 1;
+      overlay.width = Math.floor(window.innerWidth * dpr);
+      overlay.height = Math.floor(window.innerHeight * dpr);
+      octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener('resize', resizeOverlay);
+    resizeOverlay();
+
+    function drawBoxes(detections, imgW, imgH) {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      octx.clearRect(0, 0, vw, vh);
+      if (!detections || !detections.length) {
+        alertBanner.classList.remove('show');
+        countPill.textContent = '0 found';
+        return;
+      }
+      // Map normalized box coords to object-fit: cover viewport
+      const scale = Math.max(vw / imgW, vh / imgH);
+      const dispW = imgW * scale;
+      const dispH = imgH * scale;
+      const offX = (vw - dispW) / 2;
+      const offY = (vh - dispH) / 2;
+
+      for (const d of detections) {
+        const [nx1, ny1, nx2, ny2] = d.box;
+        const x = offX + nx1 * dispW;
+        const y = offY + ny1 * dispH;
+        const w = (nx2 - nx1) * dispW;
+        const h = (ny2 - ny1) * dispH;
+
+        octx.strokeStyle = '#fbbf24';
+        octx.lineWidth = 3;
+        octx.beginPath();
+        octx.roundRect(x, y, w, h, 8);
+        octx.stroke();
+
+        octx.fillStyle = 'rgba(251, 191, 36, 0.14)';
+        octx.fill();
+
+        const label = `Pothole ${Math.round(d.confidence * 100)}%`;
+        octx.font = '800 12px Inter, system-ui, sans-serif';
+        const tw = octx.measureText(label).width + 14;
+        const ly = Math.max(6, y - 24);
+        octx.fillStyle = 'rgba(120, 53, 15, 0.88)';
+        octx.beginPath();
+        octx.roundRect(x, ly, tw, 22, 6);
+        octx.fill();
+        octx.fillStyle = '#fef3c7';
+        octx.fillText(label, x + 7, ly + 15);
+      }
+      countPill.textContent = `${detections.length} found`;
+      alertBanner.classList.add('show');
+      speakAlert();
+    }
+
+    async function sendBlob(blob) {
+      const form = new FormData();
+      form.append('file', blob, 'frame.jpg');
+      form.append('conf', confSlider.value);
+      const res = await fetch('/detect', { method: 'POST', body: form });
+      if (!res.ok) throw new Error(`Server error ${res.status}`);
+      return res.json();
+    }
+
+    async function tick() {
+      if (!running) return;
+      if (!inFlight && video.videoWidth > 0 && video.videoHeight > 0) {
+        inFlight = true;
+        try {
+          const targetW = 640;
+          const targetH = Math.round((video.videoHeight / video.videoWidth) * targetW);
+          capture.width = targetW;
+          capture.height = targetH;
+          cctx.drawImage(video, 0, 0, targetW, targetH);
+          const blob = await new Promise((resolve) => capture.toBlob(resolve, 'image/jpeg', 0.72));
+          if (blob) {
+            const data = await sendBlob(blob);
+            fpsPill.textContent = `${Math.round(data.inference_ms)} ms`;
+            drawBoxes(data.detections, data.image_size[0], data.image_size[1]);
+          }
+        } catch (err) {
+          fpsPill.textContent = 'offline';
+        } finally {
+          inFlight = false;
+        }
+      }
+      if (running) setTimeout(tick, 120);
+    }
+
+    async function startCamera() {
+      showStatus('');
+      snap.style.display = 'none';
+      video.style.display = 'block';
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showStatus('Camera needs HTTPS or http://localhost:8080 (via adb reverse). You can still tap the photo button below.');
+        return;
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: facingMode }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false,
+        });
+        video.srcObject = stream;
+        await video.play();
+        running = true;
+        idleCard.style.display = 'none';
+        liveDot.classList.add('live');
+        toggleBtn.textContent = 'Stop Camera';
+        toggleBtn.classList.remove('btn-primary');
+        toggleBtn.classList.add('btn-danger');
+        tick();
+      } catch (err) {
+        showStatus('Camera permission denied or unavailable. Check browser permissions or test with a photo.');
+      }
+    }
+
+    function stopCamera() {
+      running = false;
+      liveDot.classList.remove('live');
+      if (stream) {
+        stream.getTracks().forEach((t) => t.stop());
+        stream = null;
+      }
+      video.srcObject = null;
+      octx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      alertBanner.classList.remove('show');
+      idleCard.style.display = 'grid';
+      toggleBtn.textContent = 'Start Camera';
+      toggleBtn.classList.add('btn-primary');
+      toggleBtn.classList.remove('btn-danger');
+      fpsPill.textContent = '-- ms';
+    }
+
+    toggleBtn.addEventListener('click', () => (running ? stopCamera() : startCamera()));
+    flipBtn.addEventListener('click', async () => {
+      facingMode = facingMode === 'environment' ? 'user' : 'environment';
+      if (running) { stopCamera(); await startCamera(); }
+    });
+    muteBtn.addEventListener('click', () => {
+      muted = !muted;
+      muteBtn.textContent = muted ? '🔇' : '🔊';
+    });
+    confSlider.addEventListener('input', () => {
+      confVal.textContent = `${Math.round(Number(confSlider.value) * 100)}%`;
+    });
+    fileInput.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      stopCamera();
+      idleCard.style.display = 'none';
+      video.style.display = 'none';
+      snap.style.display = 'block';
+      snap.src = URL.createObjectURL(file);
+      try {
+        const data = await sendBlob(file);
+        fpsPill.textContent = `${Math.round(data.inference_ms)} ms`;
+        drawBoxes(data.detections, data.image_size[0], data.image_size[1]);
+      } catch (err) {
+        fpsPill.textContent = 'err';
+      }
+    });
+  </script>
+</body>
+</html>

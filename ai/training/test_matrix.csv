@@ -1,7 +1,0 @@
-condition,split,model_family,licence,images_tested,tp,fp,fn,precision,recall,map50,p50_latency_ms,p95_latency_ms,notes
-day,held_out_own_footage,TBD,Apache-2.0 preferred,,,,,,,,,,Target to test first
-night,held_out_own_footage,TBD,Apache-2.0 preferred,,,,,,,,,,Glare & low-light target to test
-rain,held_out_own_footage,TBD,Apache-2.0 preferred,,,,,,,,,,Drops & reflections target to test
-fog,held_out_own_footage,TBD,Apache-2.0 preferred,,,,,,,,,,Real camera range target to test
-water_filled,held_out_own_footage,TBD,Apache-2.0 preferred,,,,,,,,,,Suspicious-patch + jolt fallback
-rdd2022_val,rdd2022_d40_val,TBD,Apache-2.0 preferred,,,,,,,,,,Baseline public benchmark only

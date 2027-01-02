@@ -14,6 +14,7 @@ import {
   LayoutDashboard,
   LogOut,
   Map as MapIcon,
+  Menu,
   Moon,
   RefreshCw,
   Search,
@@ -58,6 +59,7 @@ export function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   const [locale, setLocale] = useState<Locale>('en');
   const [tab, setTab] = useState<Tab>('overview');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement | null>(null);
 
   const [token, setToken] = useState<string | null>(() => sessionStorage.getItem('ga_token'));
@@ -459,13 +461,16 @@ export function App() {
   ];
 
   const pageMeta: Record<Tab, { title: string; sub: string }> = {
-    overview: { title: 'Operations Overview', sub: 'Live road hazard counts, department routing, and repair progress.' },
-    map: { title: 'Live 3D Road Map', sub: 'Pitched 3D hazard columns, risk heatmap, and exact GPS coordinate inspector.' },
+    overview: { title: 'Operations Overview', sub: 'Road hazard counts, department routing, and repair progress.' },
+    map: { title: '3D Road Map', sub: 'Pitched 3D hazard columns, risk heatmap, route preview, and GPS inspector.' },
     potholes: { title: 'Potholes & Triage', sub: 'Filter by road class, severity, status, or manual owner review.' },
     repairs: { title: 'Repair Verification Board', sub: 'Track simulated complaints from dispatch through photo verification.' },
     devices: { title: 'Fleet & Sensor Devices', sub: 'Provision prototype phones and monitor hardware health.' },
     reports: { title: 'Reports & Auto-Classifier', sub: 'Inspect raw detections, test road-type routing, and export CSV.' },
   };
+
+  const hasSampleData = Boolean(overview?.has_sample_data || potholes.some((p) => p.is_sample));
+  const hasSampleDevices = devices.some((d) => Boolean(d.is_sample));
 
   const lifecycleColors: Record<string, string> = {
     pending: '#64748b',
@@ -484,15 +489,85 @@ export function App() {
     .slice(0, 2)
     .toUpperCase();
 
-  const maxClassCount = Math.max(
-    1,
-    ...roadClasses.map((rc) => overview?.by_road_class?.[rc.key] ?? potholes.filter((p) => p.road_class === rc.key).length),
+  const roadCounts = roadClasses.map(
+    (rc) => overview?.by_road_class?.[rc.key] ?? potholes.filter((p) => p.road_class === rc.key).length,
   );
+  const maxClassCount = Math.max(1, ...roadCounts);
+  const hasMeaningfulRoadBars =
+    maxClassCount > 1 && new Set(roadCounts.filter((c) => c > 0)).size > 1;
+
+  const mobileNavItems: { id: Tab; short: string; label: string; icon: React.ReactNode }[] = [
+    { id: 'overview', short: 'Home', label: t.overview, icon: <LayoutDashboard size={18} /> },
+    { id: 'map', short: 'Map', label: t.map, icon: <MapIcon size={18} /> },
+    { id: 'potholes', short: 'List', label: t.potholes, icon: <AlertTriangle size={18} /> },
+    { id: 'repairs', short: 'Repairs', label: t.repairs, icon: <Wrench size={18} /> },
+    { id: 'devices', short: 'Fleet', label: t.devices, icon: <Cpu size={18} /> },
+    { id: 'reports', short: 'Reports', label: t.reports, icon: <FileWarning size={18} /> },
+  ];
 
   const showDeptStrip = tab === 'overview' || tab === 'map' || tab === 'potholes' || tab === 'repairs';
 
   return (
     <div className="app-shell">
+      <div className="mobile-header">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+          <div className="brand-mark" style={{ width: 32, height: 32 }}><ShieldCheck size={17} /></div>
+          <strong style={{ fontSize: 15.5 }}>{t.brand}</strong>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <button
+            className="btn btn-sm"
+            onClick={() => setTheme((cur) => (cur === 'light' ? 'dark' : 'light'))}
+            aria-label="Toggle theme"
+          >
+            {theme === 'light' ? <Moon size={15} /> : <Sun size={15} />}
+          </button>
+          <button
+            className="btn btn-sm"
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            aria-label="Open menu"
+            aria-expanded={mobileMenuOpen}
+          >
+            {mobileMenuOpen ? <X size={16} /> : <Menu size={16} />}
+          </button>
+        </div>
+      </div>
+
+      {mobileMenuOpen && (
+        <div className="mobile-menu-panel card">
+          <div className="user-chip">
+            <div className="avatar">{initials}</div>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 700, fontSize: 13 }}>{user.full_name}</div>
+              <div style={{ fontSize: 11, color: 'var(--muted)', textTransform: 'capitalize' }}>{user.role}</div>
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <select
+              className="select"
+              style={{ flex: 1 }}
+              value={locale}
+              onChange={(e) => setLocale(e.target.value as Locale)}
+              aria-label="Language"
+            >
+              <option value="en">English</option>
+              <option value="hi">हिन्दी</option>
+              <option value="mr">मराठी</option>
+            </select>
+            <button
+              className="btn"
+              onClick={() => { loadAll(); setMobileMenuOpen(false); }}
+              disabled={loading}
+            >
+              <RefreshCw size={14} className={loading ? 'spin' : ''} /> Refresh
+            </button>
+          </div>
+          <button className="btn btn-danger" onClick={handleLogout}>
+            <LogOut size={14} /> {t.signOut}
+          </button>
+        </div>
+      )}
+
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-mark"><ShieldCheck size={20} /></div>
@@ -620,18 +695,18 @@ export function App() {
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                 <h1 className="page-title">{pageMeta[tab].title}</h1>
-                {!offline && (
-                  <span className="live-pill">
-                    <span className="live-pill-dot" /> Live
-                  </span>
-                )}
+                {hasSampleData ? (
+                  <span className="badge badge-warning">{t.sampleBadge}</span>
+                ) : !offline ? (
+                  <span className="badge badge-neutral">Saved DB</span>
+                ) : null}
               </div>
               <p className="page-sub">{pageMeta[tab].sub}</p>
             </div>
             <div className="page-actions">
               {tab === 'overview' && (
                 <button className="btn btn-primary" onClick={() => setTab('map')}>
-                  <MapIcon size={14} /> Open Live 3D Map
+                  <MapIcon size={14} /> Open 3D Map
                 </button>
               )}
               {tab === 'reports' && reports.length > 0 && (
@@ -704,27 +779,83 @@ export function App() {
               return seg;
             });
 
+            const slaHoursBySeverity: Record<string, number> = {
+              critical: 24,
+              high: 72,
+              medium: 168,
+              low: 336,
+            };
+            const nowMs = Date.now();
+            const deadlineRows = potholes
+              .filter((p) => p.status !== 'repaired')
+              .map((p) => {
+                const targetH = slaHoursBySeverity[p.severity] ?? 168;
+                const refIso = p.created_at ?? p.updated_at;
+                const refMs = Date.parse(refIso);
+                const elapsedH = Number.isFinite(refMs) ? Math.max(0, (nowMs - refMs) / 3_600_000) : 0;
+                const remainingH = Math.round(targetH - elapsedH);
+                const overdue = remainingH < 0;
+                const pct = overdue
+                  ? 100
+                  : Math.min(100, Math.max(6, Math.round((elapsedH / targetH) * 100)));
+                return { p, targetH, remainingH, overdue, pct };
+              })
+              .sort((a, b) => a.remainingH - b.remainingH)
+              .slice(0, 6);
+
+            const potholesByRoadSorted = roadClasses
+              .map((rc) => {
+                const count =
+                  overview?.by_road_class?.[rc.key] ??
+                  potholes.filter((p) => p.road_class === rc.key).length;
+                const label = rc.key === 'unknown' ? 'Unclassified' : rc.label;
+                return { key: rc.key, label, count };
+              })
+              .sort((a, b) => b.count - a.count);
+            const maxPotholesRoad = Math.max(1, ...potholesByRoadSorted.map((x) => x.count));
+
+            const reportsByRoadSorted = roadClasses
+              .map((rc) => {
+                const count = potholes
+                  .filter((p) => p.road_class === rc.key)
+                  .reduce((sum, p) => sum + (p.report_count || 0), 0);
+                const label = rc.key === 'unknown' ? 'Unclassified' : rc.label;
+                return { key: rc.key, label, count };
+              })
+              .sort((a, b) => b.count - a.count);
+            const maxReportsRoad = Math.max(1, ...reportsByRoadSorted.map((x) => x.count));
+
+            const severityRows = (['critical', 'high', 'medium', 'low'] as const).map((sev) => ({
+              sev,
+              label: sev[0].toUpperCase() + sev.slice(1),
+              count:
+                overview?.by_severity?.[sev] ??
+                potholes.filter((p) => p.severity === sev).length,
+            }));
+            const maxSevCount = Math.max(1, ...severityRows.map((x) => x.count));
+
             return (
-              <div className="view-enter" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                {/* SINGLE FOCAL HERO */}
-                <section className={`card home-hero ${urgentCount > 0 ? 'hero-urgent' : 'hero-calm'}`}>
+              <div className="view-enter" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                {/* COMPACT FOCAL SUMMARY */}
+                <section className={`card home-hero home-hero-compact ${urgentCount > 0 ? 'hero-urgent' : 'hero-calm'}`}>
                   <div className="home-hero-main">
                     <span className={`badge ${urgentCount > 0 ? 'badge-danger' : 'badge-success'}`}>
                       {urgentCount > 0 ? `${urgentCount} Priority Alert${urgentCount === 1 ? '' : 's'}` : 'Queue Under Control'}
                     </span>
                     <h2 className="home-hero-title">
                       {urgentCount > 0
-                        ? `${urgentCount} critical or reopened hazard${urgentCount === 1 ? '' : 's'} need dispatch now`
-                        : `${total} mapped hazard${total === 1 ? '' : 's'} actively tracked`}
+                        ? `${urgentCount} critical or reopened hazard${urgentCount === 1 ? '' : 's'} need dispatch`
+                        : `${total} mapped hazard${total === 1 ? '' : 's'} tracked`}
                     </h2>
                     <p className="home-hero-sub">
-                      {resolvedPct}% repaired · {activeDevs} active sensor{activeDevs === 1 ? '' : 's'} · Helps reduce accident risk through verified road tracking.
+                      {resolvedPct}% repaired ·{' '}
+                      {hasSampleDevices
+                        ? `${activeDevs} seeded sample device${activeDevs === 1 ? '' : 's'}`
+                        : `${activeDevs} registered device${activeDevs === 1 ? '' : 's'}`}
+                      {' · Helps reduce accident risk.'}
                     </p>
                   </div>
                   <div className="home-hero-actions">
-                    <button className="btn btn-primary" onClick={() => setTab('map')}>
-                      <MapIcon size={15} /> Open Live 3D Map
-                    </button>
                     {urgentCount > 0 && (
                       <button
                         className="btn btn-danger"
@@ -736,8 +867,54 @@ export function App() {
                         <AlertTriangle size={15} /> Inspect Urgent
                       </button>
                     )}
+                    <button className="btn btn-primary" onClick={() => setTab('map')}>
+                      <MapIcon size={15} /> Open 3D Map
+                    </button>
                   </div>
                 </section>
+
+                {/* TOP PRIORITY ACTION QUEUE — ABOVE THE FOLD */}
+                <div className="card">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
+                    <h3 style={{ margin: 0, fontSize: 15 }}>Top Priority Queue</h3>
+                    <button className="btn btn-sm" onClick={() => setTab('potholes')}>View All ({potholes.length})</button>
+                  </div>
+                  {priorityItems.length === 0 ? (
+                    <div className="empty-state" style={{ padding: '20px 12px' }}>
+                      <CheckCircle2 size={24} />
+                      <strong>No open hazards</strong>
+                      <span style={{ fontSize: 12.5 }}>All reported potholes are verified repaired.</span>
+                    </div>
+                  ) : (
+                    <div className="priority-grid">
+                      {priorityItems.map((p) => {
+                        const rc = roadClassMeta(roadClasses, p.road_class);
+                        const isCrit = p.severity === 'critical' || p.status === 'reopened';
+                        return (
+                          <button
+                            key={p.id}
+                            className="priority-card"
+                            style={{ borderLeftColor: rc.color }}
+                            onClick={() => openDetail(p.id)}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, alignItems: 'center' }}>
+                              <span className="road-chip" style={{ background: rc.color }}>{rc.short_label}</span>
+                              <span className={`badge ${isCrit ? 'badge-danger' : 'badge-orange'}`}>
+                                {p.status === 'reopened' ? 'REOPENED' : p.severity.toUpperCase()}
+                              </span>
+                            </div>
+                            <strong style={{ fontSize: 13, marginTop: 6, display: 'block', textAlign: 'left' }}>
+                              {p.road_name ?? rc.label}
+                            </strong>
+                            <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                              {p.report_count} report{p.report_count === 1 ? '' : 's'} · {STATUS_LABELS[p.status]}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
 
                 {/* 4 TIGHT CORE KPIs */}
                 <div className="kpi-grid kpi-grid-4">
@@ -747,7 +924,7 @@ export function App() {
                       <div className="kpi-icon"><MapIcon size={15} /></div>
                     </div>
                     <div className="kpi-value">{total}</div>
-                    <div className="kpi-sub">{deptSummary.length} active departments</div>
+                    <div className="kpi-sub">{deptSummary.length} departments</div>
                   </div>
                   <div
                     className={`card kpi-card ${confirmedCnt > 0 ? 'is-warn' : ''}`}
@@ -783,12 +960,139 @@ export function App() {
                   </div>
                 </div>
 
-                {/* CHARTS ROW: Pure SVG Donut + Mnemonic Road-Type Bar Chart */}
+                {/* REPAIR DEADLINES (SLA TRACKER) */}
+                <div className="card deadline-card">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4, gap: 8 }}>
+                    <h3 style={{ margin: 0, fontSize: 15 }}>Repair deadlines</h3>
+                    <button className="btn btn-sm" onClick={() => setTab('repairs')}>Open Repairs</button>
+                  </div>
+                  {deadlineRows.length === 0 ? (
+                    <div className="empty-state" style={{ padding: '16px 10px' }}>
+                      <CheckCircle2 size={22} />
+                      <strong>No open deadlines</strong>
+                    </div>
+                  ) : (
+                    <div className="deadline-list">
+                      {deadlineRows.map(({ p, remainingH, overdue, pct }) => {
+                        const rc = roadClassMeta(roadClasses, p.road_class);
+                        return (
+                          <button
+                            key={p.id}
+                            className="deadline-row"
+                            onClick={() => openDetail(p.id)}
+                          >
+                            <span className="deadline-title">
+                              <strong>{p.road_name ?? rc.label}</strong>{' '}
+                              <span className="deadline-sev">({p.severity})</span>
+                            </span>
+                            <div className="deadline-track" aria-hidden="true">
+                              <div
+                                className={`deadline-fill ${overdue ? 'is-overdue' : 'is-ok'}`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                            <span className={`deadline-eta ${overdue ? 'is-overdue' : ''}`}>
+                              {overdue ? `${Math.abs(remainingH)} h overdue` : `${remainingH} h left`}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <div className="deadline-caption">
+                    Sample targets: critical 24 h, high 3 days, medium 7 days, low 14 days.
+                  </div>
+                </div>
+
+                {/* 3-COLUMN BREAKDOWN ROW: Potholes by road type | Reports by road type | By severity */}
+                <div className="breakdown-3-grid">
+                  <div className="card">
+                    <h3 className="breakdown-title">Potholes by road type</h3>
+                    <div className="metric-bar-list">
+                      {potholesByRoadSorted.map((row, idx) => (
+                        <button
+                          key={row.key}
+                          className="metric-bar-row"
+                          onClick={() => {
+                            setRoadClassFilter(row.key);
+                            setTab('map');
+                          }}
+                        >
+                          <span className="metric-bar-label">{row.label}</span>
+                          <div className="metric-bar-track" aria-hidden="true">
+                            <div
+                              className={`metric-bar-fill ${idx === 0 && row.count > 0 ? 'is-red' : ''}`}
+                              style={{ width: `${row.count > 0 ? Math.max(6, Math.round((row.count / maxPotholesRoad) * 100)) : 0}%` }}
+                            />
+                          </div>
+                          <strong className="metric-bar-val">{row.count}</strong>
+                        </button>
+                      ))}
+                    </div>
+                    {!hasMeaningfulRoadBars && (
+                      <div className="deadline-caption" style={{ marginTop: 8 }}>
+                        Uniform counts across road types in current sample data.
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="card">
+                    <h3 className="breakdown-title">Reports by road type</h3>
+                    <div className="metric-bar-list">
+                      {reportsByRoadSorted.map((row, idx) => (
+                        <button
+                          key={row.key}
+                          className="metric-bar-row"
+                          onClick={() => {
+                            setRoadClassFilter(row.key);
+                            setTab('potholes');
+                          }}
+                        >
+                          <span className="metric-bar-label">{row.label}</span>
+                          <div className="metric-bar-track" aria-hidden="true">
+                            <div
+                              className={`metric-bar-fill ${idx === 0 && row.count > 0 ? 'is-red' : ''}`}
+                              style={{ width: `${row.count > 0 ? Math.max(6, Math.round((row.count / maxReportsRoad) * 100)) : 0}%` }}
+                            />
+                          </div>
+                          <strong className="metric-bar-val">{row.count}</strong>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="card">
+                    <h3 className="breakdown-title">By severity</h3>
+                    <div className="metric-bar-list">
+                      {severityRows.map((row) => (
+                        <button
+                          key={row.sev}
+                          className="metric-bar-row"
+                          onClick={() => {
+                            setSeverityFilter(row.sev);
+                            setTab('potholes');
+                          }}
+                        >
+                          <span className="metric-bar-label">{row.label}</span>
+                          <div className="metric-bar-track" aria-hidden="true">
+                            <div
+                              className={`metric-bar-fill ${row.sev === 'critical' && row.count > 0 ? 'is-red' : ''}`}
+                              style={{ width: `${row.count > 0 ? Math.max(6, Math.round((row.count / maxSevCount) * 100)) : 0}%` }}
+                            />
+                          </div>
+                          <strong className="metric-bar-val">{row.count}</strong>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* BREAKDOWN ROW: Lifecycle Donut + Road Types (List until skewed data exists) */}
                 <div className="overview-grid">
                   <div className="card">
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
                       <h3 style={{ margin: 0, fontSize: 15 }}>Lifecycle Status</h3>
-                      <span className="badge badge-neutral">Live DB</span>
+                      <span className="badge badge-neutral">{hasSampleData ? 'Sample DB' : 'Saved DB'}</span>
                     </div>
                     <div className="donut-layout">
                       <svg className="donut-svg" viewBox="0 0 140 140" role="img" aria-label={`Pothole lifecycle donut chart showing ${total} total hazards`}>
@@ -838,87 +1142,77 @@ export function App() {
                     </div>
                   </div>
 
-                  {/* Mnemonic Road-Class Distribution */}
+                  {/* Mnemonic Road-Class List / Bar Chart */}
                   <div className="card">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                      <h3 style={{ margin: 0, fontSize: 15 }}>Road Types (Instant Colour Key)</h3>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                      <h3 style={{ margin: 0, fontSize: 15 }}>Road Types (Colour Key)</h3>
                       <span className="badge badge-neutral">Click → Map</span>
                     </div>
-                    <div style={{ display: 'grid', gap: 5 }}>
-                      {roadClasses.map((rc) => {
-                        const count = overview?.by_road_class?.[rc.key] ?? potholes.filter((p) => p.road_class === rc.key).length;
-                        const pct = Math.round((count / maxClassCount) * 100);
-                        return (
-                          <button
-                            key={rc.key}
-                            className="bar-row"
-                            onClick={() => {
-                              setRoadClassFilter(rc.key);
-                              setTab('map');
-                            }}
-                            title={`${rc.label} — ${rc.department_name}`}
-                          >
-                            <span style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
-                              <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 700 }}>
+                    {!hasMeaningfulRoadBars ? (
+                      <>
+                        <div className="road-plain-list">
+                          {roadClasses.map((rc, idx) => {
+                            const count = roadCounts[idx];
+                            return (
+                              <button
+                                key={rc.key}
+                                className="road-plain-row"
+                                onClick={() => {
+                                  setRoadClassFilter(rc.key);
+                                  setTab('map');
+                                }}
+                                title={`${rc.label} — ${rc.department_name}`}
+                              >
                                 <span className="swatch" style={{ background: rc.color }} />
-                                {rc.short_label} · {rc.label.replace(' Highway', ' Hwy').replace(' Road', '')}
+                                <span style={{ fontWeight: 700, fontSize: 12.5 }}>
+                                  {rc.short_label} · {rc.label.replace(' Highway', ' Hwy').replace(' Road', '')}
+                                </span>
+                                <span style={{ fontSize: 11, color: 'var(--muted)', marginLeft: 'auto', marginRight: 8 }}>
+                                  {roadCue[rc.key] ?? rc.short_label}
+                                </span>
+                                <span className="badge badge-neutral">{count}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 8 }}>
+                          Showing plain list until road types have differing hazard counts.
+                        </div>
+                      </>
+                    ) : (
+                      <div style={{ display: 'grid', gap: 5 }}>
+                        {roadClasses.map((rc, idx) => {
+                          const count = roadCounts[idx];
+                          const pct = Math.round((count / maxClassCount) * 100);
+                          return (
+                            <button
+                              key={rc.key}
+                              className="bar-row"
+                              onClick={() => {
+                                setRoadClassFilter(rc.key);
+                                setTab('map');
+                              }}
+                              title={`${rc.label} — ${rc.department_name}`}
+                            >
+                              <span style={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+                                <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 700 }}>
+                                  <span className="swatch" style={{ background: rc.color }} />
+                                  {rc.short_label} · {rc.label.replace(' Highway', ' Hwy').replace(' Road', '')}
+                                </span>
+                                <span style={{ fontSize: 10, color: 'var(--muted)', paddingLeft: 16 }}>
+                                  {roadCue[rc.key] ?? rc.short_label}
+                                </span>
                               </span>
-                              <span style={{ fontSize: 10, color: 'var(--muted)', paddingLeft: 16 }}>
-                                {roadCue[rc.key] ?? rc.short_label}
-                              </span>
-                            </span>
-                            <div className="bar-track">
-                              <div className="bar-fill" style={{ width: `${pct}%`, background: rc.color }} />
-                            </div>
-                            <strong style={{ textAlign: 'right', fontSize: 13 }}>{count}</strong>
-                          </button>
-                        );
-                      })}
-                    </div>
+                              <div className="bar-track">
+                                <div className="bar-fill" style={{ width: `${pct}%`, background: rc.color }} />
+                              </div>
+                              <strong style={{ textAlign: 'right', fontSize: 13 }}>{count}</strong>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                </div>
-
-                {/* TOP PRIORITY ACTION QUEUE */}
-                <div className="card">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
-                    <h3 style={{ margin: 0, fontSize: 15 }}>Top Priority Queue</h3>
-                    <button className="btn btn-sm" onClick={() => setTab('potholes')}>View All ({potholes.length})</button>
-                  </div>
-                  {priorityItems.length === 0 ? (
-                    <div className="empty-state" style={{ padding: '20px 12px' }}>
-                      <CheckCircle2 size={24} />
-                      <strong>No open hazards</strong>
-                      <span style={{ fontSize: 12.5 }}>All reported potholes are verified repaired.</span>
-                    </div>
-                  ) : (
-                    <div className="priority-grid">
-                      {priorityItems.map((p) => {
-                        const rc = roadClassMeta(roadClasses, p.road_class);
-                        const isCrit = p.severity === 'critical' || p.status === 'reopened';
-                        return (
-                          <button
-                            key={p.id}
-                            className="priority-card"
-                            style={{ borderLeftColor: rc.color }}
-                            onClick={() => openDetail(p.id)}
-                          >
-                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6, alignItems: 'center' }}>
-                              <span className="road-chip" style={{ background: rc.color }}>{rc.short_label}</span>
-                              <span className={`badge ${isCrit ? 'badge-danger' : 'badge-orange'}`}>
-                                {p.status === 'reopened' ? 'REOPENED' : p.severity.toUpperCase()}
-                              </span>
-                            </div>
-                            <strong style={{ fontSize: 13, marginTop: 6, display: 'block', textAlign: 'left' }}>
-                              {p.road_name ?? rc.label}
-                            </strong>
-                            <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                              {p.report_count} report{p.report_count === 1 ? '' : 's'} · {STATUS_LABELS[p.status]}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
                 </div>
               </div>
             );
@@ -1015,54 +1309,112 @@ export function App() {
                   )}
                 </div>
               ) : (
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Road Type &amp; Name</th>
-                      <th>Exact GPS</th>
-                      <th>Status</th>
-                      <th>Severity</th>
-                      <th>Reports / Dev</th>
-                      <th>Department</th>
-                      <th>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
+                <>
+                  <div className="desktop-table-wrap">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Road Type &amp; Name</th>
+                          <th>Exact GPS</th>
+                          <th>Status</th>
+                          <th>Severity</th>
+                          <th>Reports / Dev</th>
+                          <th>Department</th>
+                          <th>Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredPotholes.map((p) => {
+                          const rc = roadClassMeta(roadClasses, p.road_class);
+                          const isUrgent = p.severity === 'critical' || p.status === 'reopened';
+                          const isHigh = p.severity === 'high' || p.status === 'confirmed';
+                          return (
+                            <tr
+                              key={p.id}
+                              className={`clickable ${isUrgent ? 'row-urgent' : ''}`}
+                              onClick={() => openDetail(p.id)}
+                            >
+                              <td>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                  <span className="road-chip" style={{ background: rc.color }}>{rc.short_label}</span>
+                                  <strong>{p.road_name ?? rc.label}</strong>
+                                  {p.is_sample && <span className="badge badge-warning" style={{ fontSize: 9.5 }}>SAMPLE</span>}
+                                </div>
+                              </td>
+                              <td onClick={(e) => e.stopPropagation()}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                                  <code style={{ fontSize: 11.5 }}>{p.lat.toFixed(5)}, {p.lon.toFixed(5)}</code>
+                                  <button className="icon-btn" title="Copy GPS" onClick={() => copyGps(p)}>
+                                    {copiedId === p.id ? <Check size={12} /> : <Copy size={12} />}
+                                  </button>
+                                  <a
+                                    className="icon-btn"
+                                    title="Open in Google Maps"
+                                    href={`https://www.google.com/maps?q=${p.lat},${p.lon}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                  >
+                                    <ExternalLink size={12} />
+                                  </a>
+                                </div>
+                              </td>
+                              <td>
+                                <span
+                                  className={`badge ${
+                                    isUrgent
+                                      ? 'badge-danger'
+                                      : isHigh
+                                        ? 'badge-orange'
+                                        : p.status === 'repaired'
+                                          ? 'badge-success'
+                                          : 'badge-neutral'
+                                  }`}
+                                >
+                                  {STATUS_LABELS[p.status]}
+                                </span>
+                              </td>
+                              <td>
+                                <span
+                                  className={`badge ${
+                                    p.severity === 'critical'
+                                      ? 'badge-danger'
+                                      : p.severity === 'high'
+                                        ? 'badge-orange'
+                                        : 'badge-neutral'
+                                  }`}
+                                >
+                                  {p.severity}
+                                </span>
+                              </td>
+                              <td>{p.report_count} / {p.distinct_device_count}</td>
+                              <td>{p.needs_manual_owner_review ? 'Manual Review' : p.road_owner_name ?? rc.department_name}</td>
+                              <td onClick={(e) => e.stopPropagation()}>
+                                <button className="btn btn-sm" onClick={() => openDetail(p.id)}>Review</button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Stacked mobile cards (zero sideways scrolling) */}
+                  <div className="mobile-card-list">
                     {filteredPotholes.map((p) => {
                       const rc = roadClassMeta(roadClasses, p.road_class);
                       const isUrgent = p.severity === 'critical' || p.status === 'reopened';
                       const isHigh = p.severity === 'high' || p.status === 'confirmed';
                       return (
-                        <tr
+                        <div
                           key={p.id}
-                          className={`clickable ${isUrgent ? 'row-urgent' : ''}`}
-                          onClick={() => openDetail(p.id)}
+                          className={`mobile-row-card ${isUrgent ? 'is-urgent' : ''}`}
+                          style={{ borderLeftColor: rc.color }}
                         >
-                          <td>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                               <span className="road-chip" style={{ background: rc.color }}>{rc.short_label}</span>
-                              <strong>{p.road_name ?? rc.label}</strong>
                               {p.is_sample && <span className="badge badge-warning" style={{ fontSize: 9.5 }}>SAMPLE</span>}
                             </div>
-                          </td>
-                          <td onClick={(e) => e.stopPropagation()}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                              <code style={{ fontSize: 11.5 }}>{p.lat.toFixed(5)}, {p.lon.toFixed(5)}</code>
-                              <button className="icon-btn" title="Copy GPS" onClick={() => copyGps(p)}>
-                                {copiedId === p.id ? <Check size={12} /> : <Copy size={12} />}
-                              </button>
-                              <a
-                                className="icon-btn"
-                                title="Open in Google Maps"
-                                href={`https://www.google.com/maps?q=${p.lat},${p.lon}`}
-                                target="_blank"
-                                rel="noreferrer"
-                              >
-                                <ExternalLink size={12} />
-                              </a>
-                            </div>
-                          </td>
-                          <td>
                             <span
                               className={`badge ${
                                 isUrgent
@@ -1076,30 +1428,35 @@ export function App() {
                             >
                               {STATUS_LABELS[p.status]}
                             </span>
-                          </td>
-                          <td>
-                            <span
-                              className={`badge ${
-                                p.severity === 'critical'
-                                  ? 'badge-danger'
-                                  : p.severity === 'high'
-                                    ? 'badge-orange'
-                                    : 'badge-neutral'
-                              }`}
+                          </div>
+                          <strong style={{ fontSize: 14 }}>{p.road_name ?? rc.label}</strong>
+                          <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                            {p.severity.toUpperCase()} · {p.report_count} reports / {p.distinct_device_count} devices ·{' '}
+                            {p.needs_manual_owner_review ? 'Manual Review' : p.road_owner_name ?? rc.department_name}
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <code style={{ fontSize: 11 }}>{p.lat.toFixed(5)}, {p.lon.toFixed(5)}</code>
+                            <button className="icon-btn" title="Copy GPS" onClick={() => copyGps(p)}>
+                              {copiedId === p.id ? <Check size={12} /> : <Copy size={12} />}
+                            </button>
+                            <a
+                              className="icon-btn"
+                              title="Open in Google Maps"
+                              href={`https://www.google.com/maps?q=${p.lat},${p.lon}`}
+                              target="_blank"
+                              rel="noreferrer"
                             >
-                              {p.severity}
-                            </span>
-                          </td>
-                          <td>{p.report_count} / {p.distinct_device_count}</td>
-                          <td>{p.needs_manual_owner_review ? 'Manual Review' : p.road_owner_name ?? rc.department_name}</td>
-                          <td onClick={(e) => e.stopPropagation()}>
-                            <button className="btn btn-sm" onClick={() => openDetail(p.id)}>Review</button>
-                          </td>
-                        </tr>
+                              <ExternalLink size={12} />
+                            </a>
+                          </div>
+                          <button className="btn btn-primary" style={{ width: '100%' }} onClick={() => openDetail(p.id)}>
+                            Review Details
+                          </button>
+                        </div>
                       );
                     })}
-                  </tbody>
-                </table>
+                  </div>
+                </>
               )}
             </div>
           )}
@@ -1377,7 +1734,7 @@ export function App() {
                 contractor_name: contractor || undefined,
                 warranty_end_date: warrantyEnd || undefined,
               });
-              pushToast(`Moved to ${STATUS_LABELS[st]}`, 'success');
+              pushToast(`Moved to ${STATUS_LABELS[st]} (saved to database)`, 'success');
               await openDetail(selectedId);
               await loadAll();
             } catch (e) {
@@ -1421,14 +1778,14 @@ export function App() {
               pushToast(msg, 'danger');
             }
           }}
-          onAddEvidence={async (key, notes) => {
+          onUploadEvidence={async (file, notes) => {
             if (!token || !selectedId) return;
             try {
-              await api.addRepairEvidence(token, selectedId, key, notes);
-              pushToast('Repair evidence attached', 'success');
+              await api.uploadRepairEvidencePhoto(token, selectedId, file, notes);
+              pushToast('Repair photo saved to database & disk', 'success');
               await openDetail(selectedId);
             } catch (e) {
-              const msg = e instanceof Error ? e.message : 'Evidence upload failed.';
+              const msg = e instanceof Error ? e.message : 'Repair photo upload failed.';
               setDetailError(msg);
               pushToast(msg, 'danger');
             }
@@ -1436,6 +1793,24 @@ export function App() {
           onToast={pushToast}
         />
       )}
+
+      {/* Fixed Bottom Navigation Bar (phones/tablets <= 900px) */}
+      <nav className="mobile-bottom-nav" aria-label="Primary navigation">
+        {mobileNavItems.map((item) => (
+          <button
+            key={item.id}
+            className={`mobile-nav-btn ${tab === item.id ? 'active' : ''}`}
+            onClick={() => {
+              setTab(item.id);
+              setMobileMenuOpen(false);
+            }}
+            aria-label={item.label}
+          >
+            {item.icon}
+            <span>{item.short}</span>
+          </button>
+        ))}
+      </nav>
 
       {/* Animated Toast Notifications */}
       <div className="toast-stack" aria-live="polite">
